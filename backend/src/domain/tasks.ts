@@ -8,10 +8,10 @@ import { nextDeadline, nextDue, nextEscalation, todayIn, type Schedule } from '.
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 
-export const AUTO_COMPLETE = ['breakfast', 'lunch', 'dinner', 'snack', 'workout'] as const;
+export const AUTO_COMPLETE = ['breakfast', 'lunch', 'dinner', 'snack', 'workout', 'weight'] as const;
 export type AutoComplete = (typeof AUTO_COMPLETE)[number];
 
-export const taskFields = z.object({
+const fields = z.object({
   title: z.string().trim().min(1).max(100),
   emoji: z.string().trim().max(16).nullish(),
   notes: z.string().trim().max(1000).nullish(),
@@ -25,20 +25,36 @@ export const taskFields = z.object({
   intervalDays: z.number().int().min(1).max(365).nullish(),
   dayOfMonth: z.number().int().min(1).max(31).nullish(),
   monthOfYear: z.number().int().min(1).max(12).nullish(),
-  graceMinutes: z.number().int().min(0).max(240).default(15),
-  notify: z.boolean().default(true),
+  graceMinutes: z.number().int().min(0).max(240),
+  notify: z.boolean(),
   /** Also send a heads-up at the due time, not only once it's late. */
-  remindAtDue: z.boolean().default(false),
+  remindAtDue: z.boolean(),
   /** Tell this member (who has an account) if it's still not done escalateAfterMinutes after the reminder. */
   escalateMemberId: z.uuid().nullish(),
-  escalateAfterMinutes: z.number().int().min(5).max(1440).default(30),
-  /** Logging this meal, or a workout, ticks the task off. */
+  escalateAfterMinutes: z.number().int().min(5).max(1440),
+  /** Logging this meal, a workout or your weight ticks the task off. */
   autoComplete: z.enum(AUTO_COMPLETE).nullish(),
   /** A bill: ticking it off records this much as spent (see domain/money-data.ts). */
   amount: z.number().positive().max(10_000_000_000).nullish(),
   moneyCategory: z.enum(EXPENSE_CATEGORIES).nullish(),
-  active: z.boolean().default(true),
+  active: z.boolean(),
 });
+
+/** A whole task, with defaults for what a new one can leave out. */
+export const taskFields = fields.extend({
+  graceMinutes: fields.shape.graceMinutes.default(15),
+  notify: fields.shape.notify.default(true),
+  remindAtDue: fields.shape.remindAtDue.default(false),
+  escalateAfterMinutes: fields.shape.escalateAfterMinutes.default(30),
+  active: fields.shape.active.default(true),
+});
+
+/**
+ * Some fields of a task, to change just those. It has no defaults on purpose:
+ * taskFields.partial() would fill them in, so changing only the time would also
+ * switch a paused task and its reminders back on.
+ */
+export const taskChanges = fields.partial();
 
 /** A bill's amount, to the paisa or cent, and its spending category ("bills" unless chosen). */
 export function billFields(t: Pick<TaskFields, 'amount' | 'moneyCategory'>): { amount: number | null; moneyCategory: string | null } {
@@ -47,6 +63,7 @@ export function billFields(t: Pick<TaskFields, 'amount' | 'moneyCategory'>): { a
 }
 
 export type TaskFields = z.infer<typeof taskFields>;
+export type TaskChanges = z.infer<typeof taskChanges>;
 export type NormalizedTask = Omit<TaskFields, keyof Schedule> & Schedule;
 
 const sortDays = (days: number[] | null | undefined) => [...new Set(days ?? [])].sort((a, b) => a - b);

@@ -16,7 +16,7 @@ import { logger } from './logger.js';
 // refreshing on their own timer.
 
 export interface LiveEvent {
-  type: 'task.changed' | 'group.changed' | 'money.changed' | 'kitchen.changed' | 'notification';
+  type: 'task.changed' | 'group.changed' | 'money.changed' | 'kitchen.changed' | 'fitness.changed' | 'assistant.changed' | 'notification';
   groupId?: string;
   taskId?: string;
   title?: string;
@@ -28,8 +28,10 @@ const CHANNEL_PREFIX = 'rhythm:events:user:';
 let publisher: Redis | undefined;
 
 function publisherClient(): Redis {
-  publisher ??= new Redis(config.CACHE_URL, { maxRetriesPerRequest: 1, connectTimeout: 2000 });
-  publisher.on('error', () => {}); // reported by the cache client's own logging
+  if (!publisher) {
+    publisher = new Redis(config.CACHE_URL, { maxRetriesPerRequest: 1, connectTimeout: 2000 });
+    publisher.on('error', () => {}); // reported by the cache client's own logging
+  }
   return publisher;
 }
 

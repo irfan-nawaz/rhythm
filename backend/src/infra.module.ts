@@ -2,7 +2,7 @@ import { Global, Injectable, Module, type OnApplicationShutdown } from '@nestjs/
 import { cached, cacheClient, closeCache, invalidate } from './cache.js';
 import { closeDb, sql } from './db.js';
 import { closePublisher } from './events.js';
-import { closeQueue, enqueueNotification } from './queue.js';
+import { closeQueue, enqueueAnswer, enqueueNotification } from './queue.js';
 
 // Shared infrastructure for all three processes (API, worker, scheduler):
 // the Postgres pool, the cache and the job queue, plus closing them on shutdown.
@@ -28,6 +28,10 @@ export class CacheService {
 export class QueueService {
   enqueueNotification(notificationId: string, delayMs = 0): Promise<void> {
     return enqueueNotification(notificationId, delayMs);
+  }
+
+  enqueueAnswer(messageId: string): Promise<void> {
+    return enqueueAnswer(messageId);
   }
 }
 

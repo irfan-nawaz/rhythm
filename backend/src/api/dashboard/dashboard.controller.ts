@@ -1,4 +1,5 @@
 import { Controller, Get, Inject } from '@nestjs/common';
+import { countWaiting } from '../../assistant/drafts.js';
 import type { Sql } from '../../db.js';
 import { attentionItems } from '../../domain/dashboard.js';
 import { fitnessSection, foodSection, grocerySection, moneySection } from '../../domain/dashboard-data.js';
@@ -63,12 +64,14 @@ export class DashboardController {
   async dashboard(@CurrentUser() user: SessionUser) {
     const today = todayIn(user.timezone);
     const unavailable: string[] = [];
-    const [tasks, money, food, groceries, fitness] = await Promise.all([
+    const [tasks, money, food, groceries, fitness, waiting] = await Promise.all([
       section('tasks', () => this.tasks.today(user, today), unavailable),
       section('money', () => moneySection(this.sql, user, today), unavailable),
       section('food', () => foodSection(this.sql, user, today), unavailable),
       section('groceries', () => grocerySection(this.sql, user, today), unavailable),
       section('fitness', () => fitnessSection(this.sql, user, today), unavailable),
+      // Not worth a "couldn't load" on Home: the cards are on Ask Rhythm anyway.
+      section('assistant', () => countWaiting(this.sql, user.id), []),
     ]);
 
     const next = (tasks?.items ?? [])
@@ -97,6 +100,12 @@ export class DashboardController {
       food,
       groceries,
       fitness,
+      /**
+       * Changes the assistant or an AI app prepared that wait for a yes. Not one
+       * of the attention items: a browser that still has the previous version of
+       * the web app open doesn't know that kind, and would fail on it.
+       */
+      waitingForYou: waiting ?? 0,
       /** Sections that failed or took too long this time. */
       unavailable,
     };

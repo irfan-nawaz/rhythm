@@ -1,4 +1,5 @@
 # The gateway's rules for Rhythm: /api goes to the API, the rest to the web app.
+# Other AI apps look for how to sign in under /.well-known; the API answers that too.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -21,6 +22,8 @@ spec:
     {{- end }}
     - matches:
         - path: { type: PathPrefix, value: /api }
+        - path: { type: PathPrefix, value: /.well-known/oauth-protected-resource }
+        - path: { type: PathPrefix, value: /.well-known/oauth-authorization-server }
       filters:
         - type: ExtensionRef
           extensionRef: { group: traefik.io, kind: Middleware, name: rate-limit }

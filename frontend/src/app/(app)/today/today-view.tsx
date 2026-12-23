@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, Dumbbell, UtensilsCrossed } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Dumbbell, Scale, UtensilsCrossed } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -220,12 +220,14 @@ function TaskRow({ item, editable, date, onToggle, carried = false }: { item: To
     item.groupKind === 'shared' ? item.groupName : null,
     item.streak >= 2 ? t('streak', { count: item.streak }) : null,
   ].filter(Boolean);
-  // Meal and gym tasks tick themselves when the meal or workout is logged, so offer the log.
+  // Meal, gym and weigh-in tasks tick themselves when the thing is logged, so offer the log.
   const log =
     editable && !done && item.autoComplete
       ? item.autoComplete === 'workout'
         ? { href: '/fitness', label: t('logWorkout'), icon: Dumbbell }
-        : { href: `/food?add=${item.autoComplete}&date=${date}`, label: t('logMeal', { meal: tFood(item.autoComplete) }), icon: UtensilsCrossed }
+        : item.autoComplete === 'weight'
+          ? { href: `/fitness/weight?log=${date}`, label: t('logWeight'), icon: Scale }
+          : { href: `/food?add=${item.autoComplete}&date=${date}`, label: t('logMeal', { meal: tFood(item.autoComplete) }), icon: UtensilsCrossed }
       : null;
 
   return (

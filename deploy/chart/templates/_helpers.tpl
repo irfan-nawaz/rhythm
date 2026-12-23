@@ -34,6 +34,12 @@ env:
   {{- range $name, $value := .Values.env }}
   - { name: {{ $name }}, value: {{ $value | quote }} }
   {{- end }}
+  {{- with .Values.assistant }}
+  {{- if .model }}
+  - { name: ASSISTANT_MODEL, value: {{ .model | quote }} }
+  - { name: OLLAMA_URL, value: "http://{{ .ip }}:{{ .port }}" }
+  {{- end }}
+  {{- end }}
 {{- end }}
 
 {{/* Put the copies on different nodes when there are nodes to choose from. */}}

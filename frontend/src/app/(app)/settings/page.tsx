@@ -15,9 +15,9 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { locales, type Locale } from '@/i18n/config';
-import { api, errorMessage, type AppNotification, type Me, type NtfySettings, type Webhook } from '@/lib/api';
+import { api, errorMessage, type AppNotification, type ConnectedAppsResponse, type Me, type NtfySettings, type Webhook } from '@/lib/api';
 import { currentSubscription, disablePush, enablePush, pushSupported } from '@/lib/push';
-import { formatDateTime } from '@/lib/time';
+import { formatDateTime, nowIn, relativeDay } from '@/lib/time';
 
 /** Saves part of the profile and puts the fresh copy where useMe() reads it. */
 function useUpdateMe() {
@@ -388,6 +388,87 @@ function NtfyCard() {
   );
 }
 
+/** Claude and other AI apps that work with Rhythm: the address to give them, and the ones that are in. */
+function ConnectedApps() {
+  const t = useTranslations('settings.apps');
+  const tSettings = useTranslations('settings');
+  const locale = useLocale();
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const list = useQuery({ queryKey: ['connected-apps'], queryFn: () => api.get<ConnectedAppsResponse>('/api/connected-apps') });
+  const disconnect = useMutation({
+    mutationFn: ({ id }: { id: string; name: string }) => api.del(`/api/connected-apps/${id}`),
+    onSuccess: (_data, { name }) => {
+      toast.success(t('disconnected', { name }));
+      queryClient.invalidateQueries({ queryKey: ['connected-apps'] });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(tSettings('copied'));
+    } catch {
+      // Clipboard access needs HTTPS or localhost; the text is still selectable.
+    }
+  }
+
+  const dayOf = (iso: string) => nowIn(me.timezone, new Date(iso)).date;
+  // "today" in the middle of a sentence, but "Tue, Dec 22" as it is.
+  const near = (iso: string) => {
+    const day = relativeDay(dayOf(iso), nowIn(me.timezone).date, locale);
+    return /\d/.test(day) ? day : day.toLocaleLowerCase(locale);
+  };
+
+  return (
+    <Section id="connected-apps" title={t('title')} description={t('intro')}>
+      {list.isPending ? (
+        <Loading />
+      ) : list.isError ? (
+        <ErrorNote message={errorMessage(list.error)} onRetry={() => list.refetch()} />
+      ) : (
+        <>
+          <div className="rounded-2xl bg-muted p-4">
+            <p className="font-semibold">{t('address')}</p>
+            <div className="mt-2 flex items-center gap-3 rounded-xl bg-background py-1.5 pr-1.5 pl-3">
+              <code className="min-w-0 flex-1 font-mono text-sm break-all select-all">{list.data.address}</code>
+              <Button size="icon" variant="ghost" aria-label={t('copy')} onClick={() => copy(list.data.address)}>
+                <Copy />
+              </Button>
+            </div>
+            <p className="mt-3 max-w-prose text-muted-foreground">
+              {t('how')} {new URL(list.data.address).hostname === 'localhost' ? t('onlyHere') : null}
+            </p>
+          </div>
+          {list.data.apps.length > 0 ? (
+            <ul className="mt-4 divide-y">
+              {list.data.apps.map((app) => (
+                <li key={app.id} className="flex items-start gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{app.name}</p>
+                    <p className="text-sm text-muted-foreground">{t('connected', { host: app.host ?? t('onYourComputer'), date: near(app.createdAt) })}</p>
+                    <p className="text-sm text-muted-foreground">{app.lastUsedAt ? t('used', { date: near(app.lastUsedAt) }) : t('neverUsed')}</p>
+                  </div>
+                  <BusyButton
+                    variant="ghost"
+                    size="sm"
+                    busy={disconnect.isPending && disconnect.variables.id === app.id}
+                    aria-label={t('disconnectLabel', { name: app.name })}
+                    onClick={() => disconnect.mutate(app)}
+                  >
+                    {t('disconnect')}
+                  </BusyButton>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      )}
+    </Section>
+  );
+}
+
 const MAX_WEBHOOKS = 3;
 
 function Webhooks() {
@@ -618,6 +699,7 @@ export default function SettingsPage() {
         <Appearance />
         <Notifications />
         <Goals />
+        <ConnectedApps />
         <Webhooks />
         <Account />
       </div>

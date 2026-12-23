@@ -14,7 +14,7 @@ import { AmountInput } from '@/components/money-sheets';
 import { nowIn, weekdayNames } from '@/lib/time';
 
 const REPEATS: ScheduleType[] = ['daily', 'weekly', 'weekly_quota', 'every_n_days', 'after_done', 'monthly', 'yearly', 'once'];
-const AUTO: AutoComplete[] = ['breakfast', 'lunch', 'dinner', 'snack', 'workout'];
+const AUTO: AutoComplete[] = ['breakfast', 'lunch', 'dinner', 'snack', 'workout', 'weight'];
 // 29 February is allowed for yearly dates; other years use the 28th.
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const usesStartDate = (type: ScheduleType) => type === 'once' || type === 'every_n_days' || type === 'after_done';
@@ -350,7 +350,7 @@ export function TaskEditor({ open, onOpenChange, task, groups, bill = false }: {
               <NativeSelectOption value="">{t('autoNothing')}</NativeSelectOption>
               {AUTO.map((kind) => (
                 <NativeSelectOption key={kind} value={kind}>
-                  {kind === 'workout' ? t('autoWorkout') : tMeals(kind)}
+                  {kind === 'workout' ? t('autoWorkout') : kind === 'weight' ? t('autoWeight') : tMeals(kind)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

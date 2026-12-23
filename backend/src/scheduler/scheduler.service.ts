@@ -1,6 +1,9 @@
 import { Inject, Injectable, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
+import { deleteOldTokens } from '../api/connect/connected-apps.service.js';
+import { deleteOldChats, sweepAnswers } from '../assistant/chats.js';
 import { config } from '../config.js';
 import type { Sql } from '../db.js';
+import { publishToUsers } from '../events.js';
 import { QueueService, SQL } from '../infra.module.js';
 import { logger } from '../logger.js';
 import { schedulerTickDuration } from '../metrics.js';
@@ -15,7 +18,7 @@ import {
 import { checkMoney } from './money-check.js';
 
 const MAX_BATCHES_PER_TICK = 20;
-const SESSION_CLEANUP_EVERY_MS = 3600_000;
+const CLEANUP_EVERY_MS = 3600_000;
 
 /**
  * Wakes up every SCHEDULER_INTERVAL_MS and checks which task deadlines have
@@ -84,11 +87,15 @@ export class SchedulerService implements OnApplicationBootstrap, BeforeApplicati
         }
       }
       await this.enqueue(await findStuckNotifications(this.sql));
+      await this.sweepAssistant();
 
-      if (Date.now() - this.lastCleanup > SESSION_CLEANUP_EVERY_MS) {
+      if (Date.now() - this.lastCleanup > CLEANUP_EVERY_MS) {
         const removed = await deleteExpiredSessions(this.sql);
+        const chats = await deleteOldChats(this.sql);
+        await deleteOldTokens(this.sql);
         this.lastCleanup = Date.now();
         if (removed > 0) logger.info({ removed }, 'deleted expired sessions');
+        if (chats > 0) logger.info({ chats }, 'deleted old chats');
       }
       if (checked > 0) logger.info({ checked, notified }, 'checked task deadlines');
     } catch (err) {
@@ -97,6 +104,16 @@ export class SchedulerService implements OnApplicationBootstrap, BeforeApplicati
       logger.error({ err }, 'scheduler tick failed');
     } finally {
       endTimer();
+    }
+  }
+
+  /** Questions to Ask Rhythm whose job got lost go back in the queue. */
+  private async sweepAssistant(): Promise<void> {
+    const { requeue, gaveUp } = await sweepAnswers(this.sql);
+    publishToUsers(gaveUp, { type: 'assistant.changed' });
+    if (!config.assistant) return;
+    for (const id of requeue) {
+      await this.queue.enqueueAnswer(id).catch((err: unknown) => logger.warn({ err, messageId: id }, 'could not enqueue; a later tick will retry'));
     }
   }
 

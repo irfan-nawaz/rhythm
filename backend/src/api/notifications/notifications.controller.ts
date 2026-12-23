@@ -1,15 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import type { Sql } from '../../db.js';
-import { QueueService, SQL } from '../../infra.module.js';
-import { notificationsCreated } from '../../metrics.js';
+import { SQL } from '../../infra.module.js';
 import { newTopic, subscribeLink } from '../../ntfy.js';
 import { CurrentUser, Public } from '../common/auth.js';
 import { conflict } from '../common/errors.js';
 import type { SessionUser } from '../common/session.js';
+import { TestNotificationService } from './test-notification.service.js';
 
 const subscriptionBody = z.object({
   endpoint: z.url().max(2000),
@@ -27,7 +26,7 @@ function ntfyState(topic: string | null) {
 export class NotificationsController {
   constructor(
     @Inject(SQL) private readonly sql: Sql,
-    private readonly queue: QueueService,
+    private readonly testNotification: TestNotificationService,
   ) {}
 
   /** The browser needs the public VAPID key to subscribe to push messages. */
@@ -89,19 +88,7 @@ export class NotificationsController {
   /** Sends a notification right away, through the same queue and worker as reminders. */
   @Post('notifications/test')
   @HttpCode(202)
-  async test(@CurrentUser() user: SessionUser, @Req() req: FastifyRequest) {
-    const [notification] = await this.sql`
-      insert into notifications (user_id, kind, occurrence_key, title, body, url)
-      values (${user.id}, 'test', ${randomUUID()}, '🔔 Test notification', 'Notifications from Rhythm are working.', '/settings')
-      returning id, kind, title, body, status, created_at`;
-    notificationsCreated.inc({ kind: 'test' });
-    try {
-      await this.queue.enqueueNotification(notification.id);
-    } catch (err) {
-      req.log.error({ err }, 'could not enqueue test notification');
-      // The row stays 'queued'; the scheduler's sweep enqueues it once the queue is back.
-      throw new HttpException({ code: 'queue_unavailable', message: 'Saved, but the notification queue is unavailable right now' }, 503);
-    }
-    return { notification };
+  async test(@CurrentUser() user: SessionUser) {
+    return { notification: await this.testNotification.send(user) };
   }
 }

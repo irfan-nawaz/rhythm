@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { BellOff, BellRing, Dumbbell, Plus, UtensilsCrossed } from 'lucide-react';
+import { BellOff, BellRing, Dumbbell, Plus, Scale, UtensilsCrossed } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { EmptyState, ErrorNote, Loading, PageHeader } from '@/components/kit';
@@ -9,7 +9,7 @@ import { useMe } from '@/components/me';
 import { useScheduleText } from '@/components/schedule-text';
 import { TaskEditor } from '@/components/task-editor';
 import { Button } from '@/components/ui/button';
-import { api, errorMessage, type Group, type Task } from '@/lib/api';
+import { api, errorMessage, type AutoComplete, type Group, type Task } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
@@ -76,13 +76,7 @@ export default function TasksPage() {
                       </span>
                     </span>
                     {!task.active ? <span className="text-sm font-semibold text-muted-foreground">{t('paused')}</span> : null}
-                    {task.active && task.autoComplete ? (
-                      task.autoComplete === 'workout' ? (
-                        <Dumbbell size={18} className="shrink-0 text-muted-foreground" aria-label={t('ticksWith', { thing: t('things.workout') })} />
-                      ) : (
-                        <UtensilsCrossed size={18} className="shrink-0 text-muted-foreground" aria-label={t('ticksWith', { thing: t(`things.${task.autoComplete}`) })} />
-                      )
-                    ) : null}
+                    {task.active && task.autoComplete ? <TicksWith kind={task.autoComplete} /> : null}
                     {task.active && task.notify && task.escalateName ? (
                       <BellRing size={18} className="shrink-0 text-muted-foreground" aria-label={t('tells', { name: task.escalateName })} />
                     ) : null}
@@ -98,4 +92,11 @@ export default function TasksPage() {
       <TaskEditor open={open} onOpenChange={setOpen} task={editing} groups={groups.data.groups} />
     </>
   );
+}
+
+/** What logging ticks this task off: a workout, your weight or a meal. */
+function TicksWith({ kind }: { kind: AutoComplete }) {
+  const t = useTranslations('tasks');
+  const Icon = kind === 'workout' ? Dumbbell : kind === 'weight' ? Scale : UtensilsCrossed;
+  return <Icon size={18} className="shrink-0 text-muted-foreground" aria-label={t('ticksWith', { thing: t(`things.${kind}`) })} />;
 }

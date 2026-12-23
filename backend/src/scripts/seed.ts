@@ -11,14 +11,19 @@ import { neededForWeek, weekRange } from '../domain/kitchen-data.js';
 import { createTask, normalizeTask, recomputeTaskTimes, taskFields } from '../domain/tasks.js';
 import { exercises } from './catalog/exercises.js';
 import { foods } from './catalog/foods.js';
+import { helpPages } from './catalog/help.js';
 
-// Loads the exercise and food catalogs. Safe to run on every deploy: rows are
-// upserted by name. With --demo it also creates a demo account with data.
+// Loads the exercise and food catalogs, and the help pages the assistant reads.
+// Safe to run on every deploy: rows are upserted by name. With --demo it also
+// creates a demo account with data, and with --lab a fresh copy of that family
+// for the assistant's test (assistant-lab/).
 
 const log = logger.child({ service: 'seed' });
 export const DEMO_EMAIL = 'demo@rhythm.local';
 export const DEMO_PASSWORD = 'rhythm-demo';
 export const PAPA_EMAIL = 'papa@rhythm.local';
+const DEMO = { email: DEMO_EMAIL, papaEmail: PAPA_EMAIL, name: 'Demo' };
+const LAB = { email: 'lab@rhythm.local', papaEmail: 'lab-papa@rhythm.local', name: 'Asha' };
 const TZ = 'Asia/Kolkata';
 
 async function seedCatalog(): Promise<void> {
@@ -39,7 +44,12 @@ async function seedCatalog(): Promise<void> {
     do update set kcal = excluded.kcal, protein_g = excluded.protein_g, carbs_g = excluded.carbs_g,
                   fat_g = excluded.fat_g, fiber_g = excluded.fiber_g, serving_g = excluded.serving_g,
                   serving_label = excluded.serving_label`;
-  log.info({ exercises: exercises.length, foods: foods.length }, 'catalog seeded');
+  await sql`
+    insert into help_pages ${sql(helpPages, 'slug', 'title', 'body')}
+    on conflict (slug) do update set title = excluded.title, body = excluded.body`;
+  // A page that's gone from the list must not be told to anyone any more.
+  await sql`delete from help_pages where slug not in ${sql(helpPages.map((page) => page.slug))}`;
+  log.info({ exercises: exercises.length, foods: foods.length, help: helpPages.length }, 'catalog seeded');
   await dropCatalogCache();
 }
 
@@ -77,16 +87,33 @@ function roll(text: string): number {
 async function seedDemo(): Promise<void> {
   const [existing] = await sql`select id from users where lower(email) = ${DEMO_EMAIL}`;
   if (existing) {
-    log.info('demo account already exists, skipping');
+    // Weight came later: add it to a demo account from before.
+    const added = await seedWeight(existing.id, DateTime.now().setZone(TZ).startOf('day'));
+    log.info(added ? 'demo account already exists: added its weight history' : 'demo account already exists, skipping');
     return;
   }
+  await seedFamily(DEMO);
+}
 
+/** The same family again, made anew, so that every run of the test starts from the same day-by-day history. */
+async function seedLab(): Promise<void> {
+  if (config.isProduction) throw new Error('--lab makes an account with a password everybody knows. Not in production');
+  const old = (await sql<{ id: string }[]>`select id from users where lower(email) in (${LAB.email}, ${LAB.papaEmail})`).map((u) => u.id);
+  if (old.length > 0) {
+    await sql`delete from groups where created_by = any(${old}::uuid[])`;
+    await sql`delete from users where id = any(${old}::uuid[])`;
+  }
+  await seedFamily(LAB);
+}
+
+/** Demo, Papa and Kiddo, with six weeks of tasks, workouts, weight and meals, and a year of money. */
+async function seedFamily({ email, papaEmail, name }: typeof DEMO): Promise<void> {
   const passwordHash = await hash(DEMO_PASSWORD);
   const today = DateTime.now().setZone(TZ).startOf('day');
   const todayIso = today.toISODate() as string;
   const ago = (days: number) => today.minus({ days }).toISODate() as string;
 
-  // Demo, plus Papa with his own account (his BP tablet tells Demo if it's
+  // The person, plus Papa with his own account (his BP tablet tells them if it's
   // missed), and Kiddo, a managed member without one.
   const { user, papa, personal, home, me, papaMember, kid } = await sql.begin(async (tx) => {
     const account = async (email: string, name: string, targets: number[] | null) => {
@@ -99,11 +126,11 @@ async function seedDemo(): Promise<void> {
       await tx`insert into members (group_id, user_id, name, role) values (${g.id}, ${u.id}, ${name}, 'owner')`;
       return { user: u, personal: g };
     };
-    const demo = await account(DEMO_EMAIL, 'Demo', [2000, 130, 220, 65]);
-    const papa = await account(PAPA_EMAIL, 'Papa', null);
+    const demo = await account(email, name, [2000, 130, 220, 65]);
+    const papa = await account(papaEmail, 'Papa', null);
     const [home] = await tx`
       insert into groups (name, kind, timezone, created_by) values ('Home', 'shared', ${TZ}, ${demo.user.id}) returning id`;
-    const [me] = await tx`insert into members (group_id, user_id, name, role) values (${home.id}, ${demo.user.id}, 'Demo', 'owner') returning id`;
+    const [me] = await tx`insert into members (group_id, user_id, name, role) values (${home.id}, ${demo.user.id}, ${name}, 'owner') returning id`;
     const [papaMember] = await tx`
       insert into members (group_id, user_id, name, role) values (${home.id}, ${papa.user.id}, 'Papa', 'member') returning id`;
     const [kid] = await tx`insert into members (group_id, name, role) values (${home.id}, 'Kiddo', 'member') returning id`;
@@ -293,10 +320,54 @@ async function seedDemo(): Promise<void> {
     }
   }
 
+  await seedWeight(user.id, today);
   await seedMoney(user.id, today, [personal.id, home.id]);
   await seedKitchen({ homeId: home.id, personalId: personal.id, userId: user.id, papaId: papa.id, today });
   await add(home.id, { title: 'Meal prep for the week', emoji: '🥘', scheduleType: 'weekly', daysOfWeek: [7], dueTime: '10:00', assigneeMemberId: me.id });
-  log.info(`demo account created: sign in as ${DEMO_EMAIL} (or ${PAPA_EMAIL}) with password ${DEMO_PASSWORD}`);
+  log.info(`account created: sign in as ${email} (or ${papaEmail}) with password ${DEMO_PASSWORD}`);
+}
+
+/**
+ * Demo's weight: ten weeks of mornings, most days, coming down slowly towards a
+ * goal, and a weekly "Weigh in" task that ticks itself off. Does nothing if
+ * there are weights already.
+ */
+async function seedWeight(userId: string, today: DateTime): Promise<boolean> {
+  const [any] = await sql`select 1 from weights where user_id = ${userId} limit 1`;
+  if (any) return false;
+  const DAYS = 70;
+  const day = (back: number) => today.minus({ days: back }).toISODate() as string;
+  const weights: { userId: string; day: string; kg: number }[] = [];
+  for (let back = DAYS; back >= 0; back -= 1) {
+    if (back > 0 && roll(`weigh:${day(back)}`) < 35) continue;
+    const trend = 78.6 - 0.35 * ((DAYS - back) / 7);
+    const water = (roll(`water:${day(back)}`) - 50) / 80; // up to 0.6 kg either way
+    weights.push({ userId, day: day(back), kg: Math.round((trend + water) * 10) / 10 });
+  }
+  await sql`insert into weights ${sql(weights, 'userId', 'day', 'kg')}`;
+  await sql`
+    insert into weight_goals (user_id, target_kg, start_kg, start_day)
+    values (${userId}, 73, ${weights[0]!.kg}, ${weights[0]!.day})`;
+  await sql`update users set height_cm = 172 where id = ${userId}`;
+
+  const [me] = await sql<{ id: string; groupId: string }[]>`
+    select m.id, m.group_id from members m join groups g on g.id = m.group_id and g.kind = 'personal' where m.user_id = ${userId}`;
+  const task = await createTask(
+    sql,
+    me!.groupId,
+    TZ,
+    userId,
+    normalizeTask(taskFields.parse({ title: 'Weigh in', emoji: '⚖️', scheduleType: 'weekly', daysOfWeek: [1], dueTime: '07:30', graceMinutes: 60, autoComplete: 'weight' })),
+  );
+  await sql`update tasks set created_at = ${today.minus({ days: DAYS }).toJSDate()} where id = ${task.id}`;
+  for (const w of weights) {
+    if (DateTime.fromISO(w.day).weekday !== 1) continue;
+    const at = DateTime.fromISO(w.day, { zone: TZ }).set({ hour: 7, minute: 20 }).toJSDate();
+    await sql`
+      insert into task_completions (task_id, member_id, completed_by, occurrence_date, completed_at)
+      values (${task.id}, ${me!.id}, ${userId}, ${w.day}, ${new Date(Math.min(at.getTime(), Date.now()))})`;
+  }
+  return true;
 }
 
 /**
@@ -527,6 +598,7 @@ async function seedKitchen({ homeId, personalId, userId, papaId, today }: { home
 try {
   await seedCatalog();
   if (process.argv.includes('--demo')) await seedDemo();
+  if (process.argv.includes('--lab')) await seedLab();
 } catch (err) {
   log.error({ err }, 'seed failed');
   process.exitCode = 1;

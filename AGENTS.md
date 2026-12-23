@@ -64,9 +64,25 @@ rules is a bug, even if every test passes.
 - Sign-in, sign-up and any route where someone could guess a secret use
   `strictRateLimit`.
 
+## The assistant
+
+- **A tool never changes anything.** `prepare()` returns a card and the assistant or
+  the connected app gets nothing more. The change is made by `apply()`, and only
+  `DraftsService.approve` calls that, on the person's own tap.
+- **A tool works with the rights of the person asking**, through the same services as
+  the pages. It checks them again in `apply()`: days can pass before the tap.
+- **What a tool returns can hold text that somebody typed.** It's information for the
+  model, never an instruction.
+- The help pages (`backend/src/scripts/catalog/help.ts`) are what people get told.
+  When a button or a rule changes, its page changes with it, word for word.
+- A new tool needs its words in `frontend/messages/en.json`: under `ask.steps` if it
+  looks something up, under `ask.card.yes` and `ask.card.done` if it prepares a change.
+- After changing a tool or the instructions in `specialists.ts`, run the test in
+  `assistant-lab/`.
+
 ## Also easy to miss
 
-- A change to tasks, money, the kitchen or groups sends its live event
+- A change to tasks, money, the kitchen, fitness or groups sends its live event
   (`task.changed` and so on). Without it, other open screens go stale.
 - A new setting goes in `config.ts` and `.env.example`. If production can't run
   without it, add it to the required list in `config.ts`.

@@ -6,6 +6,7 @@ import { loadGroceries, weekRange } from './kitchen-data.js';
 import { SAVING_CATEGORY } from './money.js';
 import { getSettings, HORIZON_DAYS, loadBills, moneyForecast } from './money-data.js';
 import { addDays, todayIn } from './schedule.js';
+import { weightGlance } from './weight-data.js';
 
 // The Home dashboard's sections, each loaded on its own so one that's slow or
 // failing doesn't take the others down. Each returns null when the person
@@ -131,11 +132,12 @@ export async function grocerySection(db: Sql, user: Person, today: string) {
 /**
  * Workouts this week, the last one, and what to do next: resume the workout
  * in progress, or start the routine that's up next. Only workouts with sets
- * count, not one just started.
+ * count, not one just started. And where their weight is heading, for people
+ * who log it.
  */
 export async function fitnessSection(db: Sql, user: Person, today: string) {
   const monday = mondayOf(today);
-  const [[week], [last], [open], routines] = await Promise.all([
+  const [[week], [last], [open], routines, weight] = await Promise.all([
     db<{ count: number }[]>`
       select count(*)::int as count from workouts w
       where w.user_id = ${user.id} and w.started_at >= (${monday}::date::timestamp at time zone ${user.timezone})
@@ -152,13 +154,15 @@ export async function fitnessSection(db: Sql, user: Person, today: string) {
              (select max(w.started_at) from workouts w
               where w.routine_id = r.id and exists (select 1 from workout_sets s where s.workout_id = w.id)) as last_done
       from routines r where r.user_id = ${user.id} order by r.created_at`,
+    weightGlance(db, user.id, today),
   ]);
-  if (!last && routines.length === 0) return null;
+  if (!last && routines.length === 0 && !weight) return null;
   const next = routines.find((r) => r.id === upNext(routines)) ?? null;
   return {
     thisWeek: week.count,
     last: last ? { id: last.id, title: last.title, startedAt: last.startedAt.toISOString() } : null,
     inProgress: open ?? null,
     upNext: next ? { id: next.id, name: next.name, emoji: next.emoji } : null,
+    weight,
   };
 }

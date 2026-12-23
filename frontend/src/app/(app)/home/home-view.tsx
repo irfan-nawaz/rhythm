@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Clock,
   ListChecks,
+  MessageCircle,
   PiggyBank,
   RefreshCw,
   Settings,
@@ -18,11 +19,13 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Fragment, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { AskBar } from '@/components/ask-bar';
 import { useStartWorkout } from '@/components/fitness-kit';
 import { LogMealSheet, type LoggableMeal } from '@/components/kitchen-kit';
 import { BusyButton, ErrorNote, Loading, Meter } from '@/components/kit';
 import { useMe } from '@/components/me';
 import { skyClass, useZonedNow } from '@/components/sky';
+import { usePaceText } from '@/components/weight-kit';
 import { Button } from '@/components/ui/button';
 import { StarterEmpty } from '@/app/(app)/today/today-view';
 import { api, errorMessage, type AttentionItem, type DashboardResponse, type MoneyCategory } from '@/lib/api';
@@ -93,6 +96,9 @@ export function HomeView() {
 
   const data = dashboard.data;
   const nothingYet = data.tasks?.total === 0 && data.tasks.weekly.length === 0 && !data.money && !data.food && !data.groceries && !data.fitness;
+  // Counts as one of the things that need you, however many cards there are.
+  const waiting = data.waitingForYou ?? 0;
+  const needsYou = data.attention.length + (waiting > 0 ? 1 : 0);
   const phase = phaseOf(now.hour, now.minute);
   const next = data.tasks?.next ?? null;
   const nextText = next
@@ -117,19 +123,20 @@ export function HomeView() {
           </Button>
         </div>
         <h1 className="mt-5 text-4xl leading-tight font-bold">
-          {nothingYet ? t('welcome', { name: me.name.split(' ')[0] ?? me.name }) : t('headline', { count: data.attention.length })}
+          {nothingYet ? t('welcome', { name: me.name.split(' ')[0] ?? me.name }) : t('headline', { count: needsYou })}
         </h1>
         <p className="mt-1 font-semibold opacity-80">
           {data.tasks && data.tasks.total > 0 ? t('tasksDone', { done: data.tasks.done, total: data.tasks.total }) : nextText ?? t('noTasks')}
         </p>
+        <AskBar about="home" className="mt-5 bg-background" />
       </header>
 
       {nothingYet ? (
         <StarterEmpty />
       ) : (
         <>
-          {data.attention.length > 0 ? (
-            <NeedsYou items={data.attention} today={data.today} onTick={(item, date) => tick.mutate({ key: item.key, taskId: item.taskId, date, title: item.title })} />
+          {needsYou > 0 ? (
+            <NeedsYou waiting={waiting} items={data.attention} today={data.today} onTick={(item, date) => tick.mutate({ key: item.key, taskId: item.taskId, date, title: item.title })} />
           ) : null}
           <Tiles data={data} timezone={me.timezone} nextText={nextText} onLog={setLogging} />
         </>
@@ -154,8 +161,9 @@ export function HomeView() {
 type Tickable = Extract<AttentionItem, { taskId: string }>;
 
 /** The header says how many; this is the list, ranked by the API. */
-function NeedsYou({ items, today, onTick }: { items: AttentionItem[]; today: string; onTick: (item: Tickable, date: string) => void }) {
+function NeedsYou({ waiting, items, today, onTick }: { waiting: number; items: AttentionItem[]; today: string; onTick: (item: Tickable, date: string) => void }) {
   const t = useTranslations('home');
+  const tAsk = useTranslations('ask');
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, FIRST_ITEMS);
   return (
@@ -164,6 +172,20 @@ function NeedsYou({ items, today, onTick }: { items: AttentionItem[]; today: str
         {t('needsYou')}
       </h2>
       <ul className="divide-y">
+        {waiting > 0 ? (
+          <li className="flex items-center gap-3 py-2">
+            <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <MessageCircle className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1 py-1">
+              <span className="block truncate font-semibold">{tAsk('title')}</span>
+              <span className="block text-sm text-muted-foreground">{tAsk('homeWaiting', { count: waiting })}</span>
+            </span>
+            <Button size="sm" variant="secondary" className="shrink-0" asChild>
+              <Link href="/ask">{t('actions.review')}</Link>
+            </Button>
+          </li>
+        ) : null}
         {shown.map((item) => (
           <AttentionRow key={item.key} item={item} today={today} onTick={onTick} />
         ))}
@@ -339,7 +361,9 @@ function Tiles({ data, timezone, nextText, onLog }: { data: DashboardResponse; t
   if (data.food) tiles.push({ key: 'food', wide: foodWide, render: (wide) => <FoodTile food={data.food!} onLog={onLog} wide={wide} /> });
   if (data.groceries) tiles.push({ key: 'groceries', wide: false, render: (wide) => <GroceriesTile groceries={data.groceries!} wide={wide} /> });
   if (data.tasks && data.tasks.weekly.length > 0) tiles.push({ key: 'week', wide: false, render: (wide) => <WeekTile weekly={data.tasks!.weekly} wide={wide} /> });
-  if (data.fitness) {
+  if (data.fitness?.weight) tiles.push({ key: 'weight', wide: false, render: (wide) => <WeightTile weight={data.fitness!.weight!} today={data.today} wide={wide} /> });
+  // Someone who only logs their weight has no workouts to show.
+  if (data.fitness && (data.fitness.last || data.fitness.inProgress || data.fitness.upNext || !data.fitness.weight)) {
     const action = !!(data.fitness.inProgress ?? data.fitness.upNext);
     tiles.push({ key: 'fitness', wide: action, render: (wide) => <FitnessTile fitness={data.fitness!} today={data.today} timezone={timezone} wide={wide} /> });
   }
@@ -461,6 +485,23 @@ function WeekTile({ weekly, wide }: { weekly: NonNullable<DashboardResponse['tas
           </li>
         ))}
       </ul>
+    </Tile>
+  );
+}
+
+function WeightTile({ weight, today, wide }: { weight: NonNullable<NonNullable<DashboardResponse['fitness']>['weight']>; today: string; wide: boolean }) {
+  const t = useTranslations('home.tiles');
+  const locale = useLocale();
+  const one = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const left = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const pace = usePaceText()(weight.perWeek);
+  return (
+    <Tile href="/fitness/weight" label={t('weight')} wide={wide}>
+      <Value>{t('weightValue', { kg: one.format(weight.kg) })}</Value>
+      {pace ? <p className="text-sm text-muted-foreground">{pace}</p> : null}
+      <Detail>
+        {weight.leftKg !== null ? t('weightToGo', { kg: left.format(weight.leftKg) }) : t('weightLogged', { day: relativeDay(weight.day, today, locale).toLocaleLowerCase(locale) })}
+      </Detail>
     </Tile>
   );
 }

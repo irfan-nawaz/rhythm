@@ -1,9 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import type { Sql } from '../../db.js';
-import { checkBudget, recordBillPayment } from '../../domain/money-data.js';
+import { checkBudget, recordBillPayment, removeBillPayment } from '../../domain/money-data.js';
 import { addDays, carriesOver, hasDeadlineOn, isAvailableOn, todayIn } from '../../domain/schedule.js';
-import { recomputeTaskTimes } from '../../domain/tasks.js';
+import {
+  billFields,
+  createTask,
+  normalizeTask,
+  recomputeTaskTimes,
+  taskFields,
+  type TaskChanges,
+  type TaskFields,
+} from '../../domain/tasks.js';
 import { QueueService, SQL } from '../../infra.module.js';
 import { logger } from '../../logger.js';
 import { notificationsCreated } from '../../metrics.js';
@@ -17,9 +25,11 @@ const BILL_PAY_AHEAD_DAYS = 35;
 const MAX_BACKFILL_DAYS = 7;
 
 /**
- * Ticking a task off and snoozing its reminder. Shared by the app (a signed-in
- * request) and the Done and Snooze buttons in the ntfy app, which act for the
- * person the reminder went to (notifications/reminder-actions.controller.ts).
+ * Everything that changes a task: adding, editing, deleting, ticking off and
+ * snoozing its reminder. Shared by the app (a signed-in request), the Done and
+ * Snooze buttons in the ntfy app, which act for the person the reminder went to
+ * (notifications/reminder-actions.controller.ts), and changes the assistant
+ * prepared, once the person has approved them (assistant/drafts.ts).
  */
 @Injectable()
 export class TaskActionsService {
@@ -33,6 +43,72 @@ export class TaskActionsService {
   /** Everyone in the group sees the change straight away (see live/live.ts). */
   private changed(groupId: string, taskId: string) {
     void this.live.publishToGroup(groupId, { type: 'task.changed', taskId });
+  }
+
+  private async checkPeople(t: Pick<TaskFields, 'assigneeMemberId' | 'escalateMemberId'>, groupId: string) {
+    if (t.assigneeMemberId) {
+      const [member] = await this.sql`select 1 from members where id = ${t.assigneeMemberId} and group_id = ${groupId}`;
+      if (!member) throw badRequest('The assignee must be a member of the same group');
+    }
+    if (t.escalateMemberId) {
+      // Escalations go out as notifications, so the person needs an account.
+      const [member] = await this.sql<{ userId: string | null }[]>`
+        select user_id from members where id = ${t.escalateMemberId} and group_id = ${groupId}`;
+      if (!member) throw badRequest('The person to tell must be in the same group');
+      if (!member.userId) throw badRequest('The person to tell needs their own account to get notifications');
+    }
+  }
+
+  async create(user: SessionUser, groupId: string, fields: TaskFields) {
+    const group = await this.access.requireMember(user.id, groupId);
+    const normalized = normalizeTask(fields, todayIn(group.timezone));
+    await this.checkPeople(normalized, groupId);
+    const task = await createTask(this.sql, groupId, group.timezone, user.id, normalized);
+    this.changed(groupId, task.id);
+    return task;
+  }
+
+  async update(user: SessionUser, id: string, changes: TaskChanges) {
+    const { groupId, timezone } = await this.access.requireTask(user.id, id);
+    const [current] = await this.sql`select * from tasks where id = ${id}`;
+    const t = normalizeTask({ ...taskFields.parse(current), ...changes }, todayIn(timezone));
+    await this.checkPeople(t, groupId);
+    const bill = billFields(t);
+    await this.sql`
+      update tasks set
+        title = ${t.title}, emoji = ${t.emoji ?? null}, notes = ${t.notes ?? null},
+        assignee_member_id = ${t.assigneeMemberId ?? null}, schedule_type = ${t.scheduleType},
+        days_of_week = ${t.daysOfWeek}::smallint[], due_time = ${t.dueTime},
+        times_per_week = ${t.timesPerWeek}, start_date = ${t.startDate ?? null},
+        interval_days = ${t.intervalDays ?? null}, day_of_month = ${t.dayOfMonth ?? null},
+        month_of_year = ${t.monthOfYear ?? null}, grace_minutes = ${t.graceMinutes},
+        notify = ${t.notify}, remind_at_due = ${t.remindAtDue},
+        escalate_member_id = ${t.escalateMemberId ?? null}, escalate_after_minutes = ${t.escalateAfterMinutes},
+        auto_complete = ${t.autoComplete ?? null}, amount = ${bill.amount}, money_category = ${bill.moneyCategory},
+        active = ${t.active}, updated_at = now()
+      where id = ${id}`;
+    // Next check, heads-up and escalation, from the new schedule (and, for
+    // after_done, from the last time it was done).
+    await recomputeTaskTimes(this.sql, id);
+    const [task] = await this.sql`select * from tasks where id = ${id}`;
+    this.changed(groupId, id);
+    return task;
+  }
+
+  async remove(user: SessionUser, id: string): Promise<void> {
+    const task = await this.access.requireTask(user.id, id);
+    await this.sql`delete from tasks where id = ${id}`;
+    this.changed(task.groupId, id);
+  }
+
+  async uncomplete(user: SessionUser, id: string, requestedDate?: string): Promise<void> {
+    const task = await this.access.requireTask(user.id, id);
+    const date = requestedDate ?? todayIn(task.timezone);
+    await this.sql`delete from task_completions where task_id = ${id} and occurrence_date = ${date}`;
+    // Not paid after all: the spending it recorded goes too.
+    if (task.amount) await removeBillPayment(this.sql, id, date);
+    if (task.scheduleType === 'after_done') await recomputeTaskTimes(this.sql, id);
+    this.changed(task.groupId, id);
   }
 
   async complete(user: SessionUser, id: string, requestedDate?: string) {

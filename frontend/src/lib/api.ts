@@ -16,13 +16,15 @@ export interface Me {
   fatTargetG: number | null;
   /** For amounts: bills, spending, balances. Set on the Money accounts page. */
   currency: string;
+  /** Whether this server has Ask Rhythm. */
+  assistant?: boolean;
 }
 
 export type Status = 'pending' | 'due' | 'overdue' | 'done';
 export type ScheduleType = 'daily' | 'weekly' | 'weekly_quota' | 'once' | 'monthly' | 'yearly' | 'every_n_days' | 'after_done';
 export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
-/** Logging this meal, or a workout, ticks the task off. */
-export type AutoComplete = Meal | 'workout';
+/** Logging this meal, a workout or your weight ticks the task off. */
+export type AutoComplete = Meal | 'workout' | 'weight';
 
 export interface TodayItem {
   id: string;
@@ -243,6 +245,45 @@ export interface WorkoutSet {
   weightKg: number | null;
   durationSec: number | null;
   distanceM: number | null;
+}
+
+/** A weight, in kilos, on a day. */
+export interface WeightPoint {
+  day: string;
+  kg: number;
+}
+
+/** GET /api/weight */
+export interface WeightOverview {
+  today: string;
+  /** Oldest first, one a day. */
+  entries: WeightPoint[];
+  /** The line through the daily ups and downs, on the same days. */
+  trend: WeightPoint[];
+  latest: WeightPoint | null;
+  trendKg: number | null;
+  /** Kilos a week, negative when losing. Null until there are two weeks to go on. */
+  perWeek: number | null;
+  losingTooFast: boolean;
+  goal: {
+    targetKg: number;
+    targetDay: string | null;
+    startKg: number;
+    startDay: string;
+    percent: number;
+    leftKg: number;
+    reached: boolean;
+    /** The day it's reached at the current pace. */
+    expectedDay: string | null;
+    schedule: 'on_time' | 'late' | null;
+    /** When it's late: a date that works at a healthy pace. */
+    laterDay: string | null;
+  } | null;
+  heightCm: number | null;
+  /** The lowest healthy goal for their height. */
+  lowestGoalKg: number | null;
+  /** The task that ticks itself off when they log their weight. */
+  reminder: Pick<Task, 'id' | 'title' | 'scheduleType' | 'daysOfWeek' | 'dueTime'> | null;
 }
 
 export interface Food {
@@ -770,7 +811,75 @@ export interface DashboardResponse {
     /** A workout left open with sets in it. */
     inProgress: { id: string; title: string } | null;
     upNext: { id: string; name: string; emoji: string | null } | null;
+    /** Their weight now (the trend), for people who log it. leftKg: still to go to the goal. */
+    weight: { kg: number; day: string; perWeek: number | null; leftKg: number | null } | null;
   } | null;
+  /** Changes the assistant or an AI app prepared that wait for a yes. */
+  waitingForYou?: number;
   /** Sections that failed or took too long this time. */
   unavailable: ('tasks' | 'money' | 'food' | 'groceries' | 'fitness')[];
+}
+
+// ---------------------------------------------------------------- ask rhythm
+
+export type Specialist = 'tasks' | 'fitness' | 'support' | 'other';
+
+/** A change that was prepared. It happens when the person approves it, and not before. */
+export interface AssistantDraft {
+  id: string;
+  /** The AI app that prepared it, or null for Ask Rhythm itself. */
+  app: string | null;
+  tool: string;
+  card: { title: string; lines: { label: string; value: string; before?: string }[]; note?: string };
+  status: 'waiting' | 'applying' | 'approved' | 'declined' | 'failed';
+  error: string | null;
+  /** Where to see it once it's done. */
+  href: string | null;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'person' | 'assistant';
+  text: string;
+  status: 'queued' | 'working' | 'done' | 'failed' | 'stopped';
+  specialists: Specialist[];
+  /** What it looked at, in order. */
+  steps: { specialist: Specialist; tool: string; ok: boolean }[];
+  error: 'unreachable' | 'missing' | 'busy' | 'broken' | 'late' | null;
+  createdAt: string;
+  drafts: AssistantDraft[];
+}
+
+/** GET /api/assistant */
+export interface AssistantResponse {
+  available: boolean;
+  model: string | null;
+  /** Questions stay on your own machines; false when they go to Claude. */
+  private: boolean;
+  chat: { id: string; messages: AssistantMessage[] } | null;
+  /** Changes other AI apps prepared, waiting for a yes. */
+  fromApps: AssistantDraft[];
+  keptDays: number;
+}
+
+// ---------------------------------------------------------------- connected apps
+
+/** GET /api/oauth/request: who asks to be let in, or where to send people back to when the link is wrong. */
+export type ConnectRequest = { app: { name: string; host: string | null } } | { back: string };
+
+/** An AI app somebody connected to Rhythm. */
+export interface ConnectedApp {
+  id: string;
+  name: string;
+  /** Where it sent them back to. Null for an app on their own computer. */
+  host: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** GET /api/connected-apps */
+export interface ConnectedAppsResponse {
+  /** What to paste into the other app. */
+  address: string;
+  apps: ConnectedApp[];
 }

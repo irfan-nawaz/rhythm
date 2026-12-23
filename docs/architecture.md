@@ -19,10 +19,13 @@ flowchart LR
   cache[(Valkey: cache<br/>allkeys-lru)]
   queue[(Valkey: queue<br/>noeviction, AOF)]
   ext[Push services, SMTP,<br/>ntfy, webhook receivers]
+  model[Model for the assistant:<br/>your own Ollama, or Claude]
+  apps([Other AI apps,<br/>such as Claude])
 
   browser --> lb
   lb -- "/*" --> web
-  lb -- "/api/*" --> api
+  lb -- "/api/*, /.well-known/oauth-*" --> api
+  apps -- "MCP: /api/mcp" --> lb
   web -- "server render:<br/>GET /api/me" --> api
   api --> pg
   api --> cache
@@ -33,6 +36,7 @@ flowchart LR
   worker --> queue
   worker --> cache
   worker --> ext
+  worker --> model
 ```
 
 Four long-running processes, all stateless, all safe to run as several
@@ -60,13 +64,15 @@ session cookie, or a 401, redirects to `/login`.
 
 **API calls.** After the page loads, the browser calls `/api/*` on the same
 origin, so the httpOnly session cookie travels with it and no CORS is needed.
-In production the load balancer should route `/api/*` straight to the API.
-The web server also has a rewrite that proxies `/api/*`; it exists for local
-development and is fixed at build time (see risks).
+In production the load balancer should route `/api/*` straight to the API, and
+`/.well-known/oauth-*` with it (see Other AI apps). The web server also has a
+rewrite that proxies both; it exists for local development and is fixed at
+build time (see risks).
 
 **Live updates.** `GET /api/events` is a server-sent events stream. Each API
 process holds one Valkey pattern subscription and fans events out to its own
-open streams. Events: `task.changed`, `group.changed`, `notification`, plus
+open streams. Events: `task.changed`, `group.changed`, `money.changed`,
+`kitchen.changed`, `fitness.changed`, `assistant.changed`, `notification`, plus
 a `ping` every 25 seconds so idle proxies keep the stream open. Browsers reconnect by
 themselves when a stream drops, including when its API process shuts down.
 WebSockets aren't used: every live update flows from server to browser, and
@@ -89,6 +95,7 @@ Secrets to keep in a secret store:
 | `VAPID_PRIVATE_KEY` | must stay the same across deploys: a new key pair invalidates every phone's push subscription |
 | `CACHE_URL`, `QUEUE_URL` | if your Valkey uses a password or TLS (`rediss://`) |
 | `NTFY_TOKEN` | Rhythm's token on the ntfy server; the server should only let it post to `NTFY_TOPIC_PREFIX*` |
+| `ANTHROPIC_API_KEY` | only when `ASSISTANT_MODEL` is a Claude model; set a spending limit on it |
 
 Webhook signing secrets are generated per webhook and stored in Postgres.
 
@@ -127,6 +134,9 @@ GC):
 | `queue_jobs{state}` | worker | `waiting` growing means add workers. Every worker reports the same queue, so aggregate with `max`, not `sum` |
 | `notification_deliveries_total{channel,result}` | worker | failure rate per channel; `expired` push subscriptions are normal |
 | `notification_job_duration_seconds{result}` | worker | slow push services or SMTP |
+| `assistant_answer_duration_seconds{result}` | worker | how long people wait for an answer; `unreachable`, `missing` or `busy` means the model has a problem |
+| `assistant_tool_calls_total{tool,result,from}` | worker, api | what gets looked up, in the chat and by connected apps; many `error`s for one tool mean the model doesn't understand it |
+| `assistant_drafts_total{tool,outcome}` | worker, api | prepared changes, and how many were approved or declined |
 
 **Logs.** JSON lines on stdout (pino), one per request with method, route,
 status and duration, plus `requestId`. The API accepts an incoming
@@ -156,8 +166,9 @@ the old one in a later release.
 
 Give it time to do this: the platform's grace period (Kubernetes
 `terminationGracePeriodSeconds`, ECS `stopTimeout`) must exceed the delay plus
-your slowest request. The worker finishes its running jobs before exiting;
-the scheduler finishes its current pass.
+your slowest request. The worker finishes its running jobs before exiting,
+except answers of the assistant, which can take minutes: those go back in the
+queue for another copy. The scheduler finishes its current pass.
 
 Run `node` as the container's main process. `npm start` and some shells don't
 pass SIGTERM on, and the process is then killed mid-request.
@@ -308,6 +319,95 @@ up next) are in `backend/src/domain/fitness.ts`, with unit tests. Seeding the
 catalogue also drops its cached copy from Valkey, since a fresh database has
 new exercise ids.
 
+### Weight
+
+One value per person per day (`weights`), private like workouts. What people
+see is the trend: a straight line fitted through the last 14 days, with recent
+days counting more, so a salty dinner doesn't read as a gain. The pace is the
+slope of the last 28 days, and needs at least three values over two weeks. A
+goal is refused when it's below a BMI of 18.5 for the person's height, or needs
+more than 1 kg a week; losing faster than that shows a warning. The rules are in
+`backend/src/domain/weight.ts`, with unit tests. Logging a weight ticks off a
+linked "Weigh in" task, like meals and workouts do.
+
+### Ask Rhythm
+
+```mermaid
+sequenceDiagram
+  participant B as browser
+  participant A as api
+  participant P as Postgres
+  participant W as worker
+  participant M as model
+  B->>A: a question
+  A->>P: question, and an empty answer
+  A-->>B: 202
+  A->>W: job (through the queue)
+  W->>M: which specialist?
+  loop until it has enough
+    W->>M: what would you look at?
+    W->>P: look it up, with the person's rights
+  end
+  W->>P: the answer, and cards for changes
+  W-->>B: live event
+  B->>A: "Add task" tapped
+  A->>P: check the rights again, make the change
+```
+
+- **One coordinator, three specialists** (`backend/src/assistant/`). The
+  coordinator only decides who answers: Tasks, Fitness or Support. Each has its
+  own instructions and four to eight tools. A small model picks the right tool
+  from eight much more often than from twenty.
+- **Tools look things up or prepare a change, never make one.** A prepared
+  change is a row in `assistant_drafts` and a card on the screen. It's made in
+  one place, `DraftsService.approve` in the API, when the person taps the
+  button (or types just "yes" under a single card), by the same services the
+  pages use. Whatever a model says or reads, it has no way to reach that.
+- **Answers are checked before anyone sees them** (`checks.ts`): a number that
+  no tool returned, or a claim that something was done, sends the answer back
+  once. If it's still wrong, the person sees what the tools found instead.
+- **The work survives restarts.** The empty answer in `assistant_messages` is
+  the record and its id is the job id, like notifications. A worker that has to
+  stop puts the answer back; one that dies is noticed by the queue; and a
+  scheduler pass picks up questions whose job got lost. After 10 minutes it
+  gives up and says so.
+- **The model** is a setting. Without one the assistant is off and the app
+  doesn't show it. All workers together answer `ASSISTANT_CONCURRENCY` questions
+  at once: one by default, because one graphics card does one at a time.
+- **The Support specialist** searches Rhythm's help pages
+  (`backend/src/scripts/catalog/help.ts`) with Postgres full-text search. There
+  are some 25 short pages, so there's no vector database.
+- **What's kept.** One chat per person, deleted 30 days after its last message,
+  or by the person at any time. With a private model nothing leaves your
+  network. With Claude, the question and what was looked up for it go to
+  Anthropic.
+
+`assistant-lab/` measures how well a model does all this.
+
+### Other AI apps
+
+The same tools are offered over MCP at `POST /api/mcp`, so somebody can use
+Rhythm from Claude. The app can look things up as that person; a change it
+prepares waits on Ask Rhythm with the app's name on it. Works without
+`ASSISTANT_MODEL`: the model is the other app's.
+
+- **Signing in** is OAuth 2.1 with PKCE (`backend/src/api/connect/`). The app
+  finds out how from the two documents under `/.well-known`, registers itself,
+  and sends the person to `/connect`, which asks "Let Claude use your Rhythm?".
+  Registering stores nothing: the client id holds the registration.
+- **Where people are sent back to** is limited to `OAUTH_REDIRECT_HOSTS` and to
+  apps on their own computer. Without that, anybody could register an app
+  called "Claude" that sends the sign-in to themselves.
+- **Tokens** are stored as SHA-256. An access token lasts an hour. A refresh
+  token is replaced each time it's used, and using an old one again after two
+  minutes disconnects the app. "Disconnect" in Settings works at once, because
+  tokens are looked up on every request.
+- **No state between requests**, so any API copy can answer any of them. Old
+  and new versions of the protocol (2025 and 2026-07-28) are both served.
+- Claude's own apps call from Anthropic's servers, so `APP_URL` has to be on the
+  internet with HTTPS, and nothing in front may challenge `/api/mcp`,
+  `/api/oauth/*` or `/.well-known/oauth-*` as a bot.
+
 ### Home
 
 Home (`/home`) is where people land after signing in, so it's the most
@@ -435,19 +535,22 @@ account.
 ## Data
 
 Postgres holds everything that matters: users, sessions, groups and members,
-tasks and completions, workouts, sets and routines, foods and food entries, money
-(accounts, balances, entries, budgets, income, goals, settings), the kitchen
-(recipes and their ingredients, the meal plan, grocery ticks, staples and
-extras), notifications, push subscriptions, webhooks, invites. No extensions
-are required.
+tasks and completions, workouts, sets and routines, weights and weight goals,
+foods and food entries, money (accounts, balances, entries, budgets, income,
+goals, settings), the kitchen (recipes and their ingredients, the meal plan,
+grocery ticks, staples and extras), the assistant (chats, messages, prepared
+changes, help pages), connected apps and their tokens, notifications, push
+subscriptions, webhooks, invites. No extensions are required.
 
 Tables that grow without limit and will need a retention job: `notifications`
 (one row per reminder), `task_completions`, `food_entries`, `workout_sets`,
 `money_entries`, `money_balances`, and every week's `meal_plan`,
-`grocery_checks` and `grocery_extras`. Only expired sessions are cleaned up
-today.
+`grocery_checks` and `grocery_extras`. The scheduler cleans up expired
+sessions, the assistant's chats after 30 days, and tokens of connected apps
+that are over.
 
-The money tables are personal financial data. Treat the database, its
+The money tables are personal financial data, and weights and chats are
+private too. Treat the database, its
 backups and its logs accordingly: encryption at rest, restricted access, and
 no production copies on laptops.
 
@@ -551,6 +654,15 @@ Ordered roughly by how soon a global load test will find it.
     100 posts in a burst, all accepted), and watch
     `notification_deliveries_total{channel="ntfy",result="failed"}`. On
     ntfy.sh's free tier there's also a cap of 250 messages a day per IP.
+
+17. **The assistant answers one question at a time.** A small model on a
+    small graphics card needs seconds to tens of seconds for an answer, because
+    one question is three to five calls to it (`assistant-lab` shows the time). A family won't
+    notice; twenty people asking at once wait in line. Watch
+    `assistant_answer_duration_seconds`. A bigger card with
+    `OLLAMA_NUM_PARALLEL` and `ASSISTANT_CONCURRENCY` raised together, or
+    Claude, answers more at once. The rest of Rhythm doesn't slow down: the
+    assistant has a queue of its own.
 
 ## Not included, on purpose
 

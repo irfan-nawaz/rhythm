@@ -84,6 +84,28 @@ export const schedulerMoneyChecks = new client.Counter({
   registers: [registry],
 });
 
+export const assistantAnswers = new client.Histogram({
+  name: 'assistant_answer_duration_seconds',
+  help: 'Time to answer a question to Ask Rhythm, by result (done, stopped, or why it failed)',
+  labelNames: ['result'] as const,
+  buckets: [1, 2, 5, 10, 20, 30, 60, 120, 240],
+  registers: [registry],
+});
+
+export const assistantTools = new client.Counter({
+  name: 'assistant_tool_calls_total',
+  help: 'Tools the assistant (chat) or a connected AI app (app) used, by tool and result',
+  labelNames: ['tool', 'result', 'from'] as const,
+  registers: [registry],
+});
+
+export const assistantDrafts = new client.Counter({
+  name: 'assistant_drafts_total',
+  help: 'Changes prepared for approval, by tool and outcome (prepared, approved, declined, failed)',
+  labelNames: ['tool', 'outcome'] as const,
+  registers: [registry],
+});
+
 export const sseConnections = new client.Gauge({
   name: 'sse_connections',
   help: 'Open live-update (Server-Sent Events) connections on this process',

@@ -21,11 +21,13 @@ rhythm/
 ├── frontend/        Next.js 16 web app and installable PWA
 ├── backend/         NestJS 12 on Fastify: one codebase, three processes
 │   ├── src/api/        HTTP API, sessions, server-sent events
-│   ├── src/worker/     delivers notifications (push, email, webhooks)
+│   ├── src/worker/     delivers notifications (push, email, webhooks), runs the assistant
 │   ├── src/scheduler/  finds late tasks, creates reminders
+│   ├── src/assistant/  Ask Rhythm: specialists, their tools, and the approval cards
 │   ├── src/scripts/    migrate and seed
 │   └── migrations/     plain SQL, applied in order
 ├── docs/            architecture and runtime contract
+├── assistant-lab/   60 requests with known answers, to test the assistant
 └── compose.yaml     local Postgres, Valkey x2, Mailpit and ntfy (dependencies only)
 ```
 
@@ -35,6 +37,8 @@ rhythm/
 | API | NestJS 12 on Fastify 5, Zod validation, postgres.js, argon2 password hashing |
 | Background work | BullMQ on Valkey, Web Push (VAPID), SMTP via Nodemailer, signed webhooks |
 | Data | PostgreSQL 18, Valkey 9 as a cache and, separately, as a queue |
+| Assistant | A private model on Ollama, or Claude through the Anthropic SDK; one setting picks |
+| Other AI apps | MCP server with OAuth 2.1 sign-in |
 | Live updates | Server-sent events, fanned out through Valkey pub/sub |
 | Observability | JSON logs (pino) with request IDs, Prometheus metrics on a separate port, health and readiness endpoints |
 
@@ -73,6 +77,17 @@ rhythm/
   heavier when you hit every rep last time. Add your own exercises; see
   records and an estimated 1-rep max trend. One workout is in progress at a
   time, so going back and tapping Start again never makes a second one.
+- **Weight**: log it on Fitness and see the trend instead of the scale's daily
+  ups and downs, how fast it moves, and when a goal comes within reach.
+  Goals below a healthy weight, or faster than 1 kg a week, are refused. It's
+  private, like workouts.
+- **Ask Rhythm**: an assistant with a specialist for tasks, one for fitness and
+  one for support. It looks things up with the rights of whoever asks, and
+  prepares changes as a card: nothing happens until you tap the button. It
+  runs on a model of your own, or on Claude.
+- **Works in other AI apps**: connect Claude to Rhythm from its settings, sign
+  in, and use the same tools there. What it wants to change waits in Rhythm
+  for your OK.
 - **Food**: a catalogue of Indian and everyday foods, custom foods, meals,
   macros against daily goals.
 - **Meal prep and groceries**: a group's recipes (ingredients for a number
@@ -83,8 +98,8 @@ rhythm/
   the plan grows after something was bought, it comes back with just the
   difference. Staples like salt stay off the list until someone needs them,
   and a planned meal can be logged to your own food log in one tap.
-- **Log once**: logging lunch on Food, or a workout on Fitness, ticks off the
-  Lunch or Gym task on Today.
+- **Log once**: logging lunch on Food, or a workout or your weight on Fitness,
+  ticks off the Lunch, Gym or Weigh in task on Today.
 - **Money**: accounts and what they're worth (bank, cash, deposits, stocks,
   funds, PPF, gold), spending and income by category with monthly budgets,
   bills, savings goals, and a target mix you set. A bill is a task with an
@@ -137,6 +152,27 @@ and open the topic it shows in ntfy's web app at http://localhost:2586.
 | http://localhost:8025 | Mailpit inbox |
 | http://localhost:2586 | ntfy web app (local ntfy server) |
 
+### The assistant
+
+Ask Rhythm needs a model. In development it looks for a private one, on
+[Ollama](https://ollama.com) on this computer:
+
+```bash
+ollama pull qwen3.5:4b-q4_K_M      # 3.3 GB, once
+```
+
+Restart the backend and open Ask Rhythm from Home. Another model, or Claude, is
+one setting in `backend/.env` (see `ASSISTANT_MODEL` in `.env.example`). How good
+its answers are is what [assistant-lab](assistant-lab/README.md) measures.
+
+To use Rhythm from Claude Code on the same computer:
+
+```bash
+claude mcp add --transport http rhythm http://localhost:3000/api/mcp
+```
+
+Then type `/mcp` in Claude Code to sign in.
+
 ## Production commands
 
 Build once, then run each process with `node` directly (not through `npm`), so
@@ -145,7 +181,7 @@ it receives SIGTERM and shuts down cleanly.
 | Process | Build | Run |
 |---|---|---|
 | Migrations (once per deploy) | `npm run build` in backend | `node dist/scripts/migrate.js` |
-| Catalogues (first deploy) | | `node dist/scripts/seed.js` |
+| Catalogues and help pages (every deploy) | | `node dist/scripts/seed.js` |
 | API | | `node dist/api/main.js` |
 | Worker | | `node dist/worker/main.js` |
 | Scheduler | | `node dist/scheduler/main.js` |
@@ -169,7 +205,8 @@ A suggested order, each step building on the last:
    frontend, and a compose file that runs the whole stack.
 2. Add CI: type check, tests, build and push images on every commit.
 3. Design the network: VPC, public and private subnets, a load balancer that
-   sends `/api/*` to the API and everything else to the web app.
+   sends `/api/*` and `/.well-known/oauth-*` to the API and everything else to
+   the web app.
 4. Deploy: managed Postgres and Valkey, the four processes, migrations as a
    pre-deploy job, secrets from a secret store.
 5. Observe: scrape the metrics, ship the logs, build dashboards and alerts on

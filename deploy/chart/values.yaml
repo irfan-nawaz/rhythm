@@ -46,6 +46,16 @@ data:
   cachePort: 6379
   queuePort: 6380
 
+# Ask Rhythm, the assistant. Off while "model" is empty.
+assistant:
+  # The model on the ai machine: qwen3.5:4b-q4_K_M, once the GPU stage is done.
+  # Or a Claude model, such as claude-haiku-5-5. That one costs money, sends what
+  # people ask to Anthropic, and needs ANTHROPIC_API_KEY in the Secret.
+  model: ""
+  # The ai machine: Ollama.
+  ip: 10.10.20.40
+  port: 11434
+
 # Two of each, on different nodes, so losing a node stops nothing.
 # api and web add copies when they get busy, and remove them again.
 api:

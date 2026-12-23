@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { isUniqueViolation, type Sql } from '../../db.js';
 import { DateTime } from 'luxon';
+import type { Sql } from '../../db.js';
 import { autoComplete } from '../../domain/auto-complete.js';
 import {
   finishedAt,
@@ -16,10 +16,11 @@ import {
 } from '../../domain/fitness.js';
 import { CacheService, SQL } from '../../infra.module.js';
 import { CurrentUser } from '../common/auth.js';
-import { badRequest, conflict, notFound } from '../common/errors.js';
+import { badRequest, notFound } from '../common/errors.js';
 import type { SessionUser } from '../common/session.js';
 import { uuid } from '../common/validation.js';
 import { LiveService } from '../live/live.js';
+import { FitnessActionsService } from './fitness-actions.service.js';
 
 const exerciseBody = z.object({
   name: z.string().trim().min(1).max(80),
@@ -79,6 +80,7 @@ export class FitnessController {
     @Inject(SQL) private readonly sql: Sql,
     private readonly cache: CacheService,
     private readonly live: LiveService,
+    private readonly actions: FitnessActionsService,
   ) {}
 
   private async requireWorkout(userId: string, workoutId: string) {
@@ -93,15 +95,6 @@ export class FitnessController {
     const exercises = await this.sql<PlanItem[]>`
       select exercise_id, sets, reps from routine_exercises where routine_id = ${routineId} order by position`;
     return { ...routine, exercises };
-  }
-
-  /** Every exercise in a plan must be one this person can use: the catalogue's or their own. */
-  private async checkPlan(userId: string, items: PlanItem[]) {
-    const ids = [...new Set(items.map((i) => i.exerciseId))];
-    if (ids.length === 0) return;
-    const found = await this.sql`
-      select id from exercises where id in ${this.sql(ids)} and (owner_user_id is null or owner_user_id = ${userId})`;
-    if (found.length !== ids.length) throw badRequest('Unknown exercise');
   }
 
   /**
@@ -307,7 +300,7 @@ export class FitnessController {
   @Patch('workouts/:id')
   async updateWorkout(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: workoutPatch }) body: z.infer<typeof workoutPatch>) {
     const current = await this.requireWorkout(user.id, id);
-    if (body.plan) await this.checkPlan(user.id, body.plan);
+    if (body.plan) await this.actions.checkExercises(user.id, body.plan.map((i) => i.exerciseId));
     let endedAt: Date | null = current.endedAt;
     if (body.finished && !current.endedAt) {
       const [{ lastSetAt }] = await this.sql<{ lastSetAt: Date | null }[]>`select max(created_at) as last_set_at from workout_sets where workout_id = ${id}`;
@@ -372,47 +365,12 @@ export class FitnessController {
         select exercise_id, reps from workout_sets where workout_id = ${workout.id} order by position`;
       if (items.length === 0) items = sets.length > 0 ? planFromSets(sets) : (workout.plan as PlanItem[]);
     }
-    await this.checkPlan(user.id, items);
-    try {
-      const id = await this.sql.begin(async (tx) => {
-        const [routine] = await tx<{ id: string }[]>`
-          insert into routines (user_id, name, emoji) values (${user.id}, ${body.name}, ${body.emoji || null}) returning id`;
-        if (items.length) {
-          await tx`
-            insert into routine_exercises ${tx(items.map((i, position) => ({ routine_id: routine.id, position, exercise_id: i.exerciseId, sets: i.sets, reps: i.reps })))}`;
-        }
-        // The workout it came from counts as the routine's first time.
-        if (body.fromWorkoutId) await tx`update workouts set routine_id = ${routine.id} where id = ${body.fromWorkoutId} and routine_id is null`;
-        return routine.id;
-      });
-      return { routine: { id } };
-    } catch (err) {
-      if (isUniqueViolation(err)) throw conflict(`You already have a routine called ${body.name}`, 'routine_exists');
-      throw err;
-    }
+    return { routine: { id: await this.actions.createRoutine(user, { name: body.name, emoji: body.emoji, exercises: items }, body.fromWorkoutId) } };
   }
 
   @Patch('routines/:id')
   async updateRoutine(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: routinePatch }) body: z.infer<typeof routinePatch>) {
-    const routine = await this.requireRoutine(user.id, id);
-    if (body.exercises) await this.checkPlan(user.id, body.exercises);
-    try {
-      await this.sql.begin(async (tx) => {
-        await tx`
-          update routines set name = ${body.name ?? routine.name},
-                 emoji = ${body.emoji === undefined ? tx`emoji` : body.emoji || null}, updated_at = now()
-          where id = ${id}`;
-        if (!body.exercises) return;
-        await tx`delete from routine_exercises where routine_id = ${id}`;
-        if (body.exercises.length) {
-          await tx`
-            insert into routine_exercises ${tx(body.exercises.map((i, position) => ({ routine_id: id, position, exercise_id: i.exerciseId, sets: i.sets, reps: i.reps })))}`;
-        }
-      });
-    } catch (err) {
-      if (isUniqueViolation(err)) throw conflict(`You already have a routine called ${body.name}`, 'routine_exists');
-      throw err;
-    }
+    await this.actions.updateRoutine(user, id, body);
     return { routine: { id } };
   }
 

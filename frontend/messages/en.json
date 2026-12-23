@@ -17,7 +17,8 @@
     "food": "Food",
     "family": "Family",
     "settings": "Settings",
-    "money": "Money"
+    "money": "Money",
+    "ask": "Ask"
   },
   "auth": {
     "signIn": "Sign in",
@@ -111,7 +112,11 @@
       "inProgress": "In progress",
       "resume": "Resume",
       "upNext": "Up next",
-      "startWorkout": "Start"
+      "startWorkout": "Start",
+      "weight": "Weight",
+      "weightValue": "{kg} kg",
+      "weightToGo": "{kg} kg to go",
+      "weightLogged": "Logged {day}"
     }
   },
   "today": {
@@ -157,7 +162,8 @@
     "readOnlyPast": "Days more than a week ago can't be changed.",
     "readOnlyFuture": "Coming up. You can tick these off on the day.",
     "billPaid": "Recorded {amount} as spent",
-    "billChange": "Change"
+    "billChange": "Change",
+    "logWeight": "Log weight"
   },
   "views": {
     "label": "View",
@@ -255,7 +261,8 @@
       "lunch": "lunch",
       "dinner": "dinner",
       "snack": "a snack",
-      "workout": "a workout"
+      "workout": "a workout",
+      "weight": "your weight"
     }
   },
   "taskEditor": {
@@ -324,7 +331,8 @@
     "billPlaceholder": "Pay rent",
     "amount": "Amount",
     "amountHint": "Makes it a bill: paying it records this as spent.",
-    "moneyCategory": "Counts as"
+    "moneyCategory": "Counts as",
+    "autoWeight": "Your weight"
   },
   "groups": {
     "title": "Family",
@@ -479,6 +487,96 @@
       "delete": "Delete",
       "save": "Save",
       "add": "Add routine"
+    }
+  },
+  "weight": {
+    "title": "Weight",
+    "logButton": "Log weight",
+    "now": "Your weight now",
+    "emptyTitle": "Know where your weight is heading",
+    "emptyBody": "Log it once a week, or every morning. Rhythm draws the trend through the daily ups and downs. Only you can see it.",
+    "latest": "{kg} kg on the scale, {day}",
+    "trendHint": "The big number is your trend. Water and food move the scale from day to day; the trend evens that out.",
+    "steady": "Steady",
+    "down": "Down {kg} kg a week",
+    "up": "Up {kg} kg a week",
+    "tooFast": "You're losing about {kg} kg a week. Doctors advise no more than 1 kg. If you didn't plan this, it's worth seeing one.",
+    "trendTitle": "Trend",
+    "range": "How far back",
+    "ranges": {
+      "month": "Month",
+      "quarter": "3 months",
+      "year": "Year",
+      "all": "All"
+    },
+    "legendTrend": "Trend",
+    "legendScale": "On the scale",
+    "chartLabel": "Weight trend from {from} kg to {to} kg",
+    "goalShort": "Goal",
+    "nothingInRange": "Not enough logged in this period to draw a line.",
+    "history": "History",
+    "trendRow": "trend {kg}",
+    "editRow": "{day}, {kg} kg. Change it",
+    "showAll": "Show all {count}",
+    "showFewer": "Show fewer",
+    "log": {
+      "title": "Log your weight",
+      "description": "Same time of day, same clothes: that makes days easy to compare.",
+      "weight": "Weight",
+      "day": "Day",
+      "replaces": "Replaces {kg} kg",
+      "invalid": "Enter a weight between {min} and {max} kg, like 72.5",
+      "save": "Save",
+      "saved": "Logged {kg} kg",
+      "delete": "Delete",
+      "deleted": "Deleted"
+    },
+    "goal": {
+      "title": "Goal",
+      "none": "No goal yet",
+      "noneBody": "Pick a weight to work towards, and see how far you are.",
+      "set": "Set a goal",
+      "change": "Change",
+      "left": "{kg} kg to go.",
+      "reached": "You're there. Well done.",
+      "expected": "At this pace, around {date}.",
+      "by": "You want to be there by {date}.",
+      "onTime": "On track for {date}.",
+      "late": "At this pace you won't be there by {date}. {later} is more realistic.",
+      "lateTighten": "At this pace you won't be there by {date}, but it's still possible."
+    },
+    "goalSheet": {
+      "title": "Your goal",
+      "now": "You're at about {kg} kg now.",
+      "target": "Goal weight",
+      "lowest": "For your height, {kg} kg is the lowest healthy goal.",
+      "height": "Height",
+      "heightHint": "Keeps the goal from going below a healthy weight. Only you can see it.",
+      "day": "By (optional)",
+      "dayHint": "Leave it empty to go at your own pace.",
+      "earliest": "At a healthy pace, {date} at the earliest. Leave it empty to go at your own pace.",
+      "adults": "This is for adults. If you're under 18, pregnant or have a health condition, ask a doctor what's right for you.",
+      "invalid": "Enter a weight between {min} and {max} kg",
+      "save": "Save goal",
+      "saved": "Goal saved",
+      "remove": "Remove goal",
+      "removed": "Goal removed",
+      "cancel": "Cancel"
+    },
+    "reminder": {
+      "title": "Remember to weigh in",
+      "body": "A task every Monday that ticks itself off when you log.",
+      "add": "Remind me",
+      "added": "Added \"Weigh in\" to your tasks, every Monday",
+      "open": "Tasks",
+      "taskTitle": "Weigh in"
+    },
+    "card": {
+      "title": "Weight",
+      "toGo": "{kg} kg to go",
+      "log": "Log",
+      "startTitle": "Track your weight",
+      "startBody": "See the trend behind the daily ups and downs."
     }
   },
   "workout": {
@@ -1178,6 +1276,21 @@
       "ntfy": "ntfy",
       "webhook": "webhook"
     },
+    "apps": {
+      "title": "Connected apps",
+      "intro": "Use Rhythm from Claude, or from another AI app that supports MCP. It can look things up for you, and what it wants to change waits in Ask Rhythm until you approve it.",
+      "address": "Address",
+      "copy": "Copy the address",
+      "how": "In the app, add a custom connector with this address, then sign in to Rhythm and tap Allow.",
+      "onlyHere": "This address only works for apps on this computer.",
+      "onYourComputer": "on your computer",
+      "connected": "{host}, connected {date}",
+      "used": "Last used {date}",
+      "neverUsed": "Not used yet",
+      "disconnect": "Disconnect",
+      "disconnectLabel": "Disconnect {name}",
+      "disconnected": "{name} is disconnected"
+    },
     "webhooks": "Webhooks",
     "webhooksIntro": "Send reminders to Slack, Discord, Home Assistant or anything that accepts a POST request. Each request is signed with a secret.",
     "webhookUrl": "Webhook URL",
@@ -1238,6 +1351,127 @@
     "open": "Open {group}",
     "invalidTitle": "This link doesn't work any more",
     "invalidBody": "It may have expired or already been used. Ask whoever sent it for a new one.",
+    "goHome": "Go to Rhythm"
+  },
+  "ask": {
+    "title": "Ask Rhythm",
+    "newChat": "New chat",
+    "backToChat": "Last chat",
+    "deleteChat": "Delete this chat",
+    "deleteConfirm": "Delete this chat? What you approved stays.",
+    "deleteYes": "Delete",
+    "deleteNo": "Keep it",
+    "deleted": "Chat deleted",
+    "emptyTitle": "What can I do for you?",
+    "emptyBody": "Ask about your day, your training, or how something works. Or say what should change, and check it before it happens.",
+    "suggestionsLabel": "Things to try",
+    "suggestions": {
+      "today": "What do I still have to do today?",
+      "remind": "Remind me to water the plants every Tuesday at 9",
+      "train": "What should I train today?",
+      "weight": "How is my weight going?",
+      "bench": "I did 3 sets of 8 bench press at 60 kg",
+      "log": "I weighed 72.4 kg this morning",
+      "routine": "Make me a routine for legs",
+      "reminder": "Why didn't my reminder arrive?"
+    },
+    "private": "Answers come from a model on your own server. What you write stays there.",
+    "claude": "Answers come from Claude. What you write, and what it looks up for you, is sent to Anthropic.",
+    "kept": "It can be wrong, so check what matters. Chats are deleted after {days} days without a message.",
+    "replaces": "A new chat takes the place of your last one.",
+    "placeholder": "Ask, or say what should change",
+    "send": "Send",
+    "stop": "Stop",
+    "conversation": "Conversation",
+    "you": "You",
+    "thinking": "Thinking",
+    "waiting": "Waiting for the assistant",
+    "stopped": "Stopped.",
+    "tryAgain": "Try again",
+    "unavailableTitle": "Ask Rhythm isn't set up here",
+    "unavailableBody": "The person who runs this Rhythm server can turn it on.",
+    "errors": {
+      "unreachable": "The model isn't answering. It may be switched off or starting up. Try again in a minute.",
+      "missing": "The model isn't installed on the server yet.",
+      "busy": "The model is busy right now. Try again in a minute.",
+      "broken": "Something went wrong while answering.",
+      "late": "This took too long, so I stopped."
+    },
+    "specialists": {
+      "tasks": "Tasks",
+      "fitness": "Fitness",
+      "support": "Support",
+      "other": "Rhythm"
+    },
+    "steps": {
+      "look_at_day": "Looked at a day",
+      "find_tasks": "Searched the tasks",
+      "task_history": "Looked at a task's history",
+      "fitness_overview": "Looked at your workouts",
+      "exercise_history": "Looked at an exercise",
+      "weight_history": "Looked at your weight",
+      "find_exercises": "Searched the exercises",
+      "search_help": "Searched the help",
+      "check_reminders": "Checked your reminders"
+    },
+    "card": {
+      "from": "From {app}",
+      "waitingTitle": "Waiting for your OK",
+      "waitingBody": "Prepared by an app you connected. Nothing has changed yet.",
+      "no": "No, leave it",
+      "declined": "Not changed",
+      "failed": "This didn't work: {reason}.",
+      "see": "See it",
+      "saving": "Saving",
+      "yes": {
+        "new_task": "Add task",
+        "change_task": "Save change",
+        "tick_off": "Tick it off",
+        "delete_task": "Delete task",
+        "log_weight": "Log weight",
+        "set_weight_goal": "Save goal",
+        "log_workout": "Log workout",
+        "save_routine": "Save routine",
+        "change_settings": "Change it",
+        "send_test": "Send it",
+        "other": "Do it"
+      },
+      "done": {
+        "new_task": "Added",
+        "change_task": "Changed",
+        "tick_off": "Ticked off",
+        "delete_task": "Deleted",
+        "log_weight": "Logged",
+        "set_weight_goal": "Goal saved",
+        "log_workout": "Logged",
+        "save_routine": "Saved",
+        "change_settings": "Changed",
+        "send_test": "Sent",
+        "other": "Done"
+      }
+    },
+    "pill": {
+      "home": "Ask, or say what should change",
+      "fitness": "Ask about your training"
+    },
+    "homeWaiting": "{count, plural, one {# change is waiting for your OK} other {# changes are waiting for your OK}}"
+  },
+  "connect": {
+    "title": "Let {app} use your Rhythm?",
+    "goesTo": "It takes you back to {host}.",
+    "onThisComputer": "It says it's an app on this computer.",
+    "can": "It can",
+    "canSee": "See your tasks, workouts and weight, and the tasks in your groups",
+    "canPrepare": "Prepare changes, which wait in Ask Rhythm until you approve them",
+    "cannot": "It can't",
+    "cannotChange": "Change anything by itself",
+    "cannotSee": "See your meals, recipes, shopping list or money",
+    "sent": "What it looks up is sent to {app}. You can disconnect it any time in Settings.",
+    "allow": "Allow",
+    "deny": "Don't allow",
+    "signedInAs": "You're signed in as {email}.",
+    "invalidTitle": "This link doesn't work",
+    "invalidBody": "Rhythm doesn't know the app that sent you here, or the address it wants to go back to. Start again from the app.",
     "goHome": "Go to Rhythm"
   }
 }

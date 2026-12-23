@@ -6,13 +6,15 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { AskBar } from '@/components/ask-bar';
 import { useStartWorkout } from '@/components/fitness-kit';
 import { BusyButton, EmptyState, ErrorNote, Loading, PageHeader } from '@/components/kit';
 import { useMe } from '@/components/me';
 import { RoutineSheet } from '@/components/routine-sheet';
 import { StartWorkoutSheet } from '@/components/start-workout-sheet';
+import { LogWeightSheet, usePaceText } from '@/components/weight-kit';
 import { Button } from '@/components/ui/button';
-import { api, errorMessage, type Routine, type RoutinesResponse, type WorkoutSummary } from '@/lib/api';
+import { api, errorMessage, type Routine, type RoutinesResponse, type WeightOverview, type WorkoutSummary } from '@/lib/api';
 import { formatClock, formatDateTime, mondayOf, nowIn, relativeDay } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
@@ -32,15 +34,18 @@ export default function FitnessPage() {
   const { start, busy, pendingBody } = useStartWorkout();
 
   const header = (
-    <PageHeader
-      title={t('title')}
-      action={
-        <Button onClick={() => setStarting(true)}>
-          <Plus aria-hidden />
-          {t('start')}
-        </Button>
-      }
-    />
+    <>
+      <PageHeader
+        title={t('title')}
+        action={
+          <Button onClick={() => setStarting(true)}>
+            <Plus aria-hidden />
+            {t('start')}
+          </Button>
+        }
+      />
+      <AskBar about="fitness" className="-mt-2 mb-6 bg-muted hover:bg-accent" />
+    </>
   );
   if (workouts.isPending || routines.isPending) return (<>{header}<Loading /></>);
   if (workouts.isError) return (<>{header}<ErrorNote message={errorMessage(workouts.error)} onRetry={() => workouts.refetch()} /></>);
@@ -74,7 +79,7 @@ export default function FitnessPage() {
         onEdit={setEditing}
       />
 
-      <section aria-label={t('thisWeek')} className="mt-8 mb-8 grid grid-cols-2 gap-3">
+      <section aria-label={t('thisWeek')} className="mt-8 mb-3 grid grid-cols-2 gap-3">
         <div className="rounded-2xl bg-muted p-4">
           <p className="text-3xl font-bold">{thisWeek.length}</p>
           <p className="text-muted-foreground">{t('workoutsThisWeek', { count: thisWeek.length })}</p>
@@ -84,8 +89,9 @@ export default function FitnessPage() {
           <p className="text-muted-foreground">{t('kgThisWeek')}</p>
         </div>
       </section>
+      <WeightCard />
 
-      <h2 className="mb-2 text-lg font-bold">{t('history')}</h2>
+      <h2 className="mt-8 mb-2 text-lg font-bold">{t('history')}</h2>
       {done.length === 0 ? (
         <EmptyState title={t('emptyTitle')} description={t('emptyBody')} />
       ) : (
@@ -118,6 +124,47 @@ export default function FitnessPage() {
       />
       <RoutineSheet open={editing !== undefined} onOpenChange={(o) => !o && setEditing(undefined)} routine={editing ?? null} />
     </>
+  );
+}
+
+/**
+ * Weight at a glance, and one tap to log it. The number opens the Weight page.
+ * It loads on its own, so a problem here doesn't take the workouts down.
+ */
+function WeightCard() {
+  const t = useTranslations('weight.card');
+  const locale = useLocale();
+  const [logging, setLogging] = useState(false);
+  const weight = useQuery({ queryKey: ['weight'], queryFn: () => api.get<WeightOverview>('/api/weight') });
+  const paceText = usePaceText();
+  const one = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const data = weight.data;
+  if (!data) return null;
+  const left = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const goal = data.goal && !data.goal.reached ? t('toGo', { kg: left.format(data.goal.leftKg) }) : null;
+  const detail = data.latest ? [paceText(data.perWeek), goal].filter(Boolean).join(', ') : t('startBody');
+  return (
+    <section aria-label={t('title')} className="relative flex items-center gap-4 rounded-2xl bg-muted p-4">
+      <div className="min-w-0 flex-1">
+        <p className={data.latest ? 'text-3xl font-bold' : 'text-lg font-bold'}>
+          <Link href="/fitness/weight" className="outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring">
+            {data.latest ? (
+              <>
+                {one.format(data.trendKg!)}
+                <span className="text-lg font-semibold"> kg</span>
+              </>
+            ) : (
+              t('startTitle')
+            )}
+          </Link>
+        </p>
+        <p className="text-muted-foreground">{detail || t('title')}</p>
+      </div>
+      <Button variant="outline" className="relative z-10" onClick={() => setLogging(true)}>
+        {t('log')}
+      </Button>
+      <LogWeightSheet open={logging} onOpenChange={setLogging} today={data.today} entries={data.entries} />
+    </section>
   );
 }
 

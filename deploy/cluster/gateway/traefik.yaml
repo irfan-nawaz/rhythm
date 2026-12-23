@@ -1,0 +1,54 @@
+# Settings for the Traefik that comes with k3s. It is the cluster's reverse proxy
+# and its API gateway: every request enters through it.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    # One on each node, so losing a node doesn't close the door.
+    deployment:
+      replicas: 2
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    # Read routes from Gateway API objects. Our own Gateway is in gateway.yaml.
+    providers:
+      kubernetesGateway:
+        enabled: true
+    gateway:
+      enabled: false
+    service:
+      annotations:
+        # The address MetalLB gives this service (see ../metallb/pool.yaml).
+        metallb.io/loadBalancerIPs: 10.10.20.200
+      spec:
+        type: LoadBalancer
+        # Keep the sender's address. Without this every request seems to come
+        # from a node, and rate limits would treat all visitors as one.
+        externalTrafficPolicy: Local
+    ports:
+      # Plain HTTP only sends people on to HTTPS.
+      web:
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true
+      websecure:
+        forwardedHeaders:
+          # Believe X-Forwarded-For only when it comes from cloudflared.
+          trustedIPs:
+            - 10.10.10.10/32
+    resources:
+      requests: { cpu: 50m, memory: 80Mi }
+      limits: { memory: 256Mi }

@@ -1,0 +1,77 @@
+# Opens Rhythm once a minute the way a visitor does, through Cloudflare and the
+# tunnel, and once through the private address. If only the first one fails, look
+# at the tunnel. If both fail, look at the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blackbox
+  namespace: monitoring
+spec:
+  selector: { matchLabels: { app: blackbox } }
+  template:
+    metadata:
+      labels: { app: blackbox }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: blackbox
+          image: quay.io/prometheus/blackbox-exporter:v0.30.0
+          ports: [{ name: http, containerPort: 9115 }]
+          resources:
+            requests: { cpu: 10m, memory: 24Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blackbox
+  namespace: monitoring
+spec:
+  selector: { app: blackbox }
+  ports: [{ name: http, port: 9115, targetPort: http }]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: website
+  namespace: monitoring
+spec:
+  jobName: website
+  interval: 60s
+  module: http_2xx
+  prober: { url: "blackbox:9115" }
+  targets:
+    staticConfig:
+      static:
+        - https://rhythm.byirfan.com/healthz
+        - https://rhythm.lab.byirfan.com/healthz
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: website
+  namespace: monitoring
+spec:
+  groups:
+    - name: website
+      rules:
+        - alert: WebsiteDown
+          expr: probe_success{job="website"} == 0
+          for: 3m
+          labels: { severity: critical }
+          annotations:
+            summary: "{{ $labels.instance }} doesn't answer."
+        - alert: CertificateRunsOut
+          expr: probe_ssl_earliest_cert_expiry{job="website"} - time() < 10 * 86400
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: "The certificate of {{ $labels.instance }} ends in {{ $value | humanizeDuration }}."

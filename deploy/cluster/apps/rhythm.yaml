@@ -1,0 +1,31 @@
+# Rhythm itself. This follows the branch "live", not main: after every merge, CI
+# builds the images and then moves "live" to the new version. "git log live"
+# shows every deploy, and "git revert" on it goes back to the one before.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rhythm
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfan-nawaz/rhythm.git
+    targetRevision: live
+    path: deploy/chart
+    helm:
+      releaseName: rhythm
+      valueFiles: [values.yaml, ../live.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: rhythm
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    # Some parts wait for others, for example a certificate for cert-manager.
+    # Keep trying until it works.
+    retry:
+      limit: -1
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

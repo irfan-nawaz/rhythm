@@ -1,0 +1,46 @@
+# The Proxmox host's own numbers: memory, disks, and how old the backups are.
+# deploy/proxmox/metrics.sh makes the host offer them.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: proxmox-host
+  namespace: monitoring
+spec:
+  jobName: proxmox-host
+  staticConfigs:
+    - targets: [10.10.20.1:9100]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: homelab
+  namespace: monitoring
+spec:
+  groups:
+    - name: homelab
+      rules:
+        - alert: HostNotReporting
+          expr: up{job="proxmox-host"} == 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: The Proxmox host stopped sending its numbers.
+        - alert: SsdPoolFillingUp
+          expr: homelab_thin_pool_used_percent > 80
+          for: 15m
+          labels: { severity: critical }
+          annotations:
+            summary: "The SSD's pool is {{ $value | humanize }}% full. At 100% every machine freezes."
+        - alert: BackupTooOld
+          # 30 hours: one missed night, and a few hours to finish.
+          expr: homelab_backup_age_seconds > 30 * 3600
+          for: 30m
+          labels: { severity: critical }
+          annotations:
+            summary: "The last {{ $labels.what }} backup is {{ $value | humanizeDuration }} old."
+        - alert: BackupNeverRan
+          expr: absent(homelab_backup_age_seconds{what="database"}) or absent(homelab_backup_age_seconds{what="machines"})
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: The host can't find a backup of the database or of the machines.

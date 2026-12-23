@@ -1,0 +1,33 @@
+# Argo CD looks after itself: change deploy/cluster/argocd/values.yaml to change it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.12
+      helm:
+        releaseName: argocd
+        valueFiles: [$repo/deploy/cluster/argocd/values.yaml]
+    - repoURL: https://github.com/irfan-nawaz/rhythm.git
+      targetRevision: main
+      ref: repo
+      path: deploy/cluster/argocd/extra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    # Some parts wait for others, for example a certificate for cert-manager.
+    # Keep trying until it works.
+    retry:
+      limit: -1
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

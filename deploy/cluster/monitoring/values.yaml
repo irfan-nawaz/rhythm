@@ -1,0 +1,124 @@
+# Monitoring: Prometheus collects numbers, Grafana draws them, Alertmanager
+# sends a message to your phone. Trimmed to fit a small cluster.
+#
+# It needs a secret named "monitoring" with four keys. deploy/seal.sh makes it:
+#   grafana-user, grafana-password   the login of grafana.lab.byirfan.com
+#   ntfy-url                         where alerts go
+#   watchdog-url                     healthchecks.io, for when this machine dies
+
+# k3s runs these inside one process, so there is nothing separate to watch.
+kubeApiServer: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeProxy: { enabled: false }
+kubeEtcd: { enabled: false }
+windowsMonitoring: { enabled: false }
+defaultRules:
+  rules:
+    etcd: false
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverHistogram: false
+    kubeApiserverSlos: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    windows: false
+  disabled:
+    # Two small nodes can't carry everything on one. That's known.
+    KubeCPUOvercommit: true
+    KubeMemoryOvercommit: true
+
+kubelet:
+  serviceMonitor:
+    # For the same reason, a k3s kubelet also reports everything about the
+    # Kubernetes API server. That is most of the data, and nothing uses it.
+    metricRelabelings:
+      - sourceLabels: [__name__]
+        regex: (apiserver|etcd|apiextensions|aggregator|authentication|authorization|workqueue|rest_client|kubeproxy|scheduler|node_ipam|ttl|garbagecollector|endpoint_slice|cronjob|job_controller|replicaset|attachdetach|persistentvolume)_.*
+        action: drop
+
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    retentionSize: 5GB
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    # Watch everything that asks to be watched, in every namespace.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 8Gi } }
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 25m, memory: 48Mi }
+    limits: { memory: 192Mi }
+
+alertmanager:
+  config:
+    route:
+      receiver: phone
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      routes:
+        # An alert that always fires. While healthchecks.io keeps getting it,
+        # this machine is alive. When it stops, healthchecks.io emails you.
+        - matchers: ['alertname = "Watchdog"']
+          receiver: watchdog
+          group_wait: 0s
+          group_interval: 1m
+          repeat_interval: 5m
+        - matchers: ['severity =~ "info|none"']
+          receiver: nobody
+    receivers:
+      - name: phone
+        webhook_configs:
+          - url_file: /etc/alertmanager/secrets/monitoring/ntfy-url
+      - name: watchdog
+        webhook_configs:
+          - url_file: /etc/alertmanager/secrets/monitoring/watchdog-url
+            send_resolved: false
+      - name: nobody
+  alertmanagerSpec:
+    secrets: [monitoring]
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+grafana:
+  admin:
+    existingSecret: monitoring
+    userKey: grafana-user
+    passwordKey: grafana-password
+  defaultDashboardsTimezone: Asia/Kolkata
+  grafana.ini:
+    server:
+      root_url: https://grafana.lab.byirfan.com
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+  resources:
+    requests: { cpu: 50m, memory: 160Mi }
+    limits: { memory: 384Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 24Mi }
+    limits: { memory: 64Mi }

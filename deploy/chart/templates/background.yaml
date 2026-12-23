@@ -1,0 +1,46 @@
+{{- /* The worker sends reminders; the scheduler decides when they are due.
+       They differ only in their command, port and size. */ -}}
+{{- range $name, $metrics := dict "worker" 9465 "scheduler" 9466 }}
+{{- $settings := index $.Values $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "rhythm.selector" $name | nindent 4 }}
+spec:
+  replicas: {{ $settings.replicas }}
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "rhythm.selector" $name | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "rhythm.selector" $name | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "rhythm.podSecurity" $ | nindent 8 }}
+      # Time to finish the jobs already started.
+      terminationGracePeriodSeconds: 60
+      {{- include "rhythm.spread" $name | nindent 6 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "rhythm.backendImage" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: [node, dist/{{ $name }}/main.js]
+          {{- include "rhythm.backendEnv" $ | nindent 10 }}
+          ports:
+            - { name: metrics, containerPort: {{ $metrics }} }
+          startupProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          resources: {{- toYaml $settings.resources | nindent 12 }}
+          securityContext: {{- include "rhythm.containerSecurity" $ | nindent 12 }}
+{{- end }}

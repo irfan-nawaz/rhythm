@@ -1,0 +1,74 @@
+# Everything you might change about how Rhythm runs is in this file.
+# Secrets are not: they live in the Secret named by "secretName" below.
+
+image:
+  registry: ghcr.io/irfan-nawaz
+  # The commit the images were built from. CI fills this in, in deploy/live.yaml.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The names people open. The first is public, through Cloudflare. The second
+# works only on your own network, over Tailscale.
+hosts:
+  - rhythm.byirfan.com
+  - rhythm.lab.byirfan.com
+
+# Who may create an account:
+#   private  only from your own network, at rhythm.lab.byirfan.com
+#   open     anyone who can open the site
+signup: private
+
+# The gateway that receives requests (deploy/cluster/gateway).
+gateway:
+  name: main
+  namespace: gateway
+
+# A Secret in this namespace with DATABASE_URL, CACHE_URL, QUEUE_URL and, if you
+# use them, SMTP_URL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and NTFY_TOKEN.
+secretName: rhythm-env
+
+# Settings that aren't secret. backend/.env.example explains each one.
+env:
+  APP_URL: https://rhythm.byirfan.com
+  COOKIE_SECURE: "true"
+  # Two proxies stand in front of the API: cloudflared and Traefik.
+  TRUST_PROXY: "2"
+  # Connections to Postgres per pod. At the most pods this chart allows
+  # (4 api, 2 worker, 2 scheduler) that is 40 of the server's 100.
+  DB_POOL_MAX: "5"
+  MAIL_FROM: Rhythm <no-reply@byirfan.com>
+  VAPID_SUBJECT: mailto:irfan@byirfan.com
+
+# The data machine: Postgres and both Valkeys.
+data:
+  ip: 10.10.30.30
+  postgresPort: 5432
+  cachePort: 6379
+  queuePort: 6380
+
+# Two of each, on different nodes, so losing a node stops nothing.
+# api and web add copies when they get busy, and remove them again.
+api:
+  replicas: { min: 2, max: 4 }
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 384Mi }
+web:
+  replicas: { min: 2, max: 3 }
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 384Mi }
+worker:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+scheduler:
+  replicas: 2
+  resources:
+    requests: { cpu: 25m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+# Turn this on after the monitoring stage, when Prometheus is there to read it.
+monitoring:
+  enabled: false

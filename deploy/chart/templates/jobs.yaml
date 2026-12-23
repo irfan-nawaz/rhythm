@@ -1,0 +1,33 @@
+{{- /* Two jobs per deploy: migrate before the new code starts, seed after.
+       Argo CD reads these Helm hooks too, as PreSync and PostSync. */ -}}
+{{- range $job := list (dict "name" "migrate" "hook" "pre-install,pre-upgrade" "script" "migrate.js") (dict "name" "seed" "hook" "post-install,post-upgrade" "script" "seed.js") }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $job.name }}
+  labels: {{- include "rhythm.selector" $job.name | nindent 4 }}
+  annotations:
+    helm.sh/hook: {{ $job.hook }}
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: {{- include "rhythm.selector" $job.name | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {{- include "rhythm.podSecurity" $ | nindent 8 }}
+      containers:
+        - name: {{ $job.name }}
+          image: {{ include "rhythm.backendImage" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: [node, dist/scripts/{{ $job.script }}]
+          {{- include "rhythm.backendEnv" $ | nindent 10 }}
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext: {{- include "rhythm.containerSecurity" $ | nindent 12 }}
+{{- end }}

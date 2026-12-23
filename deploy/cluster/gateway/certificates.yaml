@@ -1,0 +1,21 @@
+# cert-manager keeps these two certificates in the secrets the gateway reads,
+# and renews them a month before they run out.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rhythm
+  namespace: gateway
+spec:
+  secretName: rhythm-tls
+  dnsNames: [rhythm.byirfan.com]
+  issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: lab
+  namespace: gateway
+spec:
+  secretName: lab-tls
+  dnsNames: ["*.lab.byirfan.com"]
+  issuerRef: { kind: ClusterIssuer, name: letsencrypt }

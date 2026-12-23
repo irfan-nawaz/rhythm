@@ -1,0 +1,72 @@
+# The gateway's rules for Rhythm: /api goes to the API, the rest to the web app.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rhythm
+  labels: {{- include "rhythm.selector" "gateway" | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: {{ .Values.gateway.name }}, namespace: {{ .Values.gateway.namespace }} }
+  hostnames: {{- toYaml .Values.hosts | nindent 4 }}
+  rules:
+    {{- if eq .Values.signup "private" }}
+    # New accounts: only from your own network. Everyone else gets a 403.
+    - matches:
+        - path: { type: PathPrefix, value: /api/auth/register }
+      filters:
+        - type: ExtensionRef
+          extensionRef: { group: traefik.io, kind: Middleware, name: own-network-only }
+      backendRefs:
+        - { name: api, port: 4000 }
+    {{- end }}
+    - matches:
+        - path: { type: PathPrefix, value: /api }
+      filters:
+        - type: ExtensionRef
+          extensionRef: { group: traefik.io, kind: Middleware, name: rate-limit }
+      backendRefs:
+        - { name: api, port: 4000 }
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      filters:
+        - type: ExtensionRef
+          extensionRef: { group: traefik.io, kind: Middleware, name: https-only }
+      backendRefs:
+        - { name: web, port: 3000 }
+---
+# At most 50 requests a second from one visitor, with bursts of 100. The API has
+# its own, stricter limits; this one protects it from floods.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rate-limit
+spec:
+  rateLimit:
+    average: 50
+    burst: 100
+    sourceCriterion:
+      # Behind cloudflared every request comes from the same address. The
+      # visitor's own is the last one in X-Forwarded-For.
+      ipStrategy: { depth: 1 }
+---
+# Requests that arrive through Cloudflare come from the edge machine, not from
+# these addresses. 10.10.20.1 is the Proxmox host, which carries your Tailscale
+# traffic into the network.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: own-network-only
+spec:
+  ipAllowList:
+    sourceRange:
+      - 10.10.20.1/32
+---
+# Browsers that have seen this header use HTTPS for the next year, even if
+# someone types http://.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: https-only
+spec:
+  headers:
+    stsSeconds: 31536000

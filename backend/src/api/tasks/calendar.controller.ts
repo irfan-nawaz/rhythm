@@ -7,7 +7,7 @@ import { todayIn, weekOf } from '../../domain/schedule.js';
 import { SQL } from '../../infra.module.js';
 import { CurrentUser } from '../common/auth.js';
 import type { SessionUser } from '../common/session.js';
-import { isoDate } from '../common/validation.js';
+import { realDate } from '../common/validation.js';
 import { TasksService } from './tasks.service.js';
 
 /** A year plus the days either side of it that a month grid shows. */
@@ -15,10 +15,6 @@ const MAX_DAYS = 400;
 /** Up to this many days, the response has a cell per task per day (week and month views). */
 const CELL_DAYS = 42;
 
-const realDate = isoDate.refine((d) => {
-  const t = Date.parse(d);
-  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(d);
-}, 'Not a real date');
 
 const calendarQuery = z
   .object({ from: realDate, to: realDate })
@@ -82,6 +78,7 @@ export class CalendarController {
         groupKind: t.groupKind,
         scheduleType: t.scheduleType,
         dueTime: t.dueTime,
+        amount: t.amount,
         daysOfWeek: t.daysOfWeek,
         timesPerWeek: t.timesPerWeek,
         startDate: t.startDate ?? null,

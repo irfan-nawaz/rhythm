@@ -77,6 +77,13 @@ export const schedulerTasksChecked = new client.Counter({
   registers: [registry],
 });
 
+export const schedulerMoneyChecks = new client.Counter({
+  name: 'scheduler_money_checks_total',
+  help: 'Daily money forecasts run by the scheduler, by outcome (ok, or short before a bill)',
+  labelNames: ['outcome'] as const,
+  registers: [registry],
+});
+
 export const sseConnections = new client.Gauge({
   name: 'sse_connections',
   help: 'Open live-update (Server-Sent Events) connections on this process',
@@ -110,3 +117,11 @@ export function startMetricsServer(port: number, log: Logger): http.Server {
   server.listen(port, () => log.info({ port }, 'metrics server listening'));
   return server;
 }
+
+export const dashboardSectionDuration = new client.Histogram({
+  name: 'dashboard_section_duration_seconds',
+  help: 'Time to build one section of the Home dashboard, by section and outcome (ok, error, timeout)',
+  labelNames: ['section', 'outcome'] as const,
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+  registers: [registry],
+});

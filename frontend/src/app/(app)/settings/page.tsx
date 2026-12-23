@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { locales, type Locale } from '@/i18n/config';
-import { api, errorMessage, type AppNotification, type Me, type Webhook } from '@/lib/api';
+import { api, errorMessage, type AppNotification, type Me, type NtfySettings, type Webhook } from '@/lib/api';
 import { currentSubscription, disablePush, enablePush, pushSupported } from '@/lib/push';
 import { formatDateTime } from '@/lib/time';
 
@@ -247,6 +247,8 @@ function Notifications() {
         )}
       </div>
 
+      <NtfyCard />
+
       <BusyButton className="mt-4" variant="secondary" busy={test.isPending} onClick={() => test.mutate()}>
         {t('test')}
       </BusyButton>
@@ -272,6 +274,117 @@ function Notifications() {
         </ul>
       )}
     </Section>
+  );
+}
+
+/**
+ * Reminders in the ntfy app, for servers that have ntfy set up (NTFY_URL).
+ * Turning it on makes a private topic with a random name; the person
+ * subscribes to it in the app. The name is all that protects the topic, so it
+ * can be swapped for a new one.
+ */
+function NtfyCard() {
+  const t = useTranslations('settings.ntfy');
+  const tSettings = useTranslations('settings');
+  const queryClient = useQueryClient();
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [android, setAndroid] = useState(false);
+
+  // Client-only: the server can't know the device, and guessing would mismatch hydration.
+  useEffect(() => setAndroid(/Android/i.test(navigator.userAgent)), []);
+
+  const state = useQuery({ queryKey: ['ntfy'], queryFn: () => api.get<NtfySettings>('/api/ntfy') });
+
+  const turnOn = useMutation({
+    mutationFn: (_replacing: boolean) => api.post<NtfySettings>('/api/ntfy'),
+    onSuccess: (data, replacing) => {
+      queryClient.setQueryData(['ntfy'], data);
+      setConfirmNew(false);
+      if (replacing) toast.success(t('newTopicDone'));
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const turnOff = useMutation({
+    mutationFn: () => api.del('/api/ntfy'),
+    onSuccess: () => {
+      queryClient.setQueryData<NtfySettings>(['ntfy'], (old) => old && { ...old, topic: null, link: null });
+      toast.success(t('turnedOff'));
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(tSettings('copied'));
+    } catch {
+      // Clipboard access needs HTTPS or localhost; the text is still selectable.
+    }
+  }
+
+  const ntfy = state.data;
+  if (!ntfy?.available || !ntfy.server) return null;
+  const onPublicServer = new URL(ntfy.server).host === 'ntfy.sh';
+
+  return (
+    <div className="mt-4 rounded-2xl bg-muted p-4">
+      <h3 className="font-semibold">{t('title')}</h3>
+      {!ntfy.topic ? (
+        <>
+          <p className="mt-1 max-w-prose text-muted-foreground">{t('intro')}</p>
+          <BusyButton className="mt-3" busy={turnOn.isPending} onClick={() => turnOn.mutate(false)}>
+            {t('turnOn')}
+          </BusyButton>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 max-w-prose text-muted-foreground">{onPublicServer ? t('stepsPublic') : t('steps')}</p>
+          <dl className="mt-3 grid gap-2">
+            {[
+              { label: t('server'), value: ntfy.server },
+              { label: t('topic'), value: ntfy.topic },
+            ].map(({ label, value }) => (
+              <div key={label} className="flex items-center gap-3 rounded-xl bg-background py-1.5 pr-1.5 pl-3">
+                <dt className="w-14 shrink-0 text-sm text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 flex-1 font-mono text-sm break-all">{value}</dd>
+                <Button size="icon" variant="ghost" aria-label={t('copy', { what: label })} onClick={() => copy(value)}>
+                  <Copy />
+                </Button>
+              </div>
+            ))}
+          </dl>
+          {android && ntfy.link ? (
+            <Button asChild className="mt-3">
+              <a href={ntfy.link}>{t('openApp')}</a>
+            </Button>
+          ) : null}
+          <p className="mt-3 max-w-prose text-sm text-muted-foreground">{t('private')}</p>
+          {confirmNew ? (
+            <div className="mt-3 rounded-xl border bg-background p-3">
+              <p className="max-w-prose">{t('newTopicConfirm')}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <BusyButton busy={turnOn.isPending} onClick={() => turnOn.mutate(true)}>
+                  {t('newTopic')}
+                </BusyButton>
+                <Button variant="ghost" onClick={() => setConfirmNew(false)}>
+                  {t('cancel')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setConfirmNew(true)}>
+                {t('newTopic')}
+              </Button>
+              <BusyButton variant="outline" busy={turnOff.isPending} onClick={() => turnOff.mutate()}>
+                {t('turnOff')}
+              </BusyButton>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

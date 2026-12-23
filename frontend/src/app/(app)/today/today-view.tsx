@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronLeft, ChevronRight, Dumbbell, UtensilsCrossed } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Fragment } from 'react';
 import { toast } from 'sonner';
@@ -13,6 +14,7 @@ import { Sky } from '@/components/sky';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api, errorMessage, type Group, type Status, type TodayItem, type TodayResponse, type WeeklyItem } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
 import { addDays, dayPart, formatDayMonth, minutesOf, nowIn, relativeDay, type DayPart } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
@@ -35,9 +37,23 @@ export function DayView({ date }: { date: string | null }) {
   });
 
   // `day` is the occurrence a tick counts for: a bill paid late counts for the day it was due.
+  const router = useRouter();
   const toggle = useMutation({
-    mutationFn: ({ id, done, day }: { id: string; done: boolean; day: string }) =>
-      done ? api.del(`/api/tasks/${id}/complete?date=${day}`) : api.post(`/api/tasks/${id}/complete`, { date: day }),
+    mutationFn: async ({ id, done, day }: { id: string; done: boolean; day: string }): Promise<{ id: string; amount: number } | null> => {
+      if (done) {
+        await api.del(`/api/tasks/${id}/complete?date=${day}`);
+        return null;
+      }
+      const result = await api.post<{ expense: { id: string; amount: number } | null }>(`/api/tasks/${id}/complete`, { date: day });
+      return result.expense;
+    },
+    // Paying a bill records it as spent; say so, with a way to change the amount (a bill that varies).
+    onSuccess: (expense) => {
+      if (!expense) return;
+      toast.success(t('billPaid', { amount: formatMoney(expense.amount, me.currency ?? 'INR', locale) }), {
+        action: { label: t('billChange'), onClick: () => router.push(`/money/spending?entry=${expense.id}`) },
+      });
+    },
     // Tick it off on screen at once; undo if the server says no.
     onMutate: async ({ id, done }) => {
       await queryClient.cancelQueries({ queryKey: key });
@@ -52,6 +68,7 @@ export function DayView({ date }: { date: string | null }) {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['today'] });
       queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      queryClient.invalidateQueries({ queryKey: ['money'] });
     },
   });
 
@@ -195,7 +212,9 @@ function TaskRow({ item, editable, date, onToggle, carried = false }: { item: To
   const tFood = useTranslations('food.meals');
   const locale = useLocale();
   const done = item.status === 'done';
+  const me = useMe();
   const meta = [
+    item.amount ? formatMoney(item.amount, me.currency ?? 'INR', locale) : null,
     carried ? t('dueOn', { date: formatDayMonth(item.dueDate, locale, 'long') }) : null,
     item.assigneeName ? t('forPerson', { name: item.assigneeName }) : null,
     item.groupKind === 'shared' ? item.groupName : null,
@@ -306,7 +325,7 @@ function ThisWeek({ items, editable, onToggle }: { items: WeeklyItem[]; editable
   );
 }
 
-function StarterEmpty() {
+export function StarterEmpty() {
   const t = useTranslations('today');
   const queryClient = useQueryClient();
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<{ groups: Group[] }>('/api/groups') });
@@ -316,6 +335,7 @@ function StarterEmpty() {
     onSuccess: (r) => {
       toast.success(t('addedStarter', { count: r.added }));
       queryClient.invalidateQueries({ queryKey: ['today'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: (err) => toast.error(errorMessage(err)),
   });

@@ -16,7 +16,7 @@ import { logger } from './logger.js';
 // refreshing on their own timer.
 
 export interface LiveEvent {
-  type: 'task.changed' | 'group.changed' | 'notification';
+  type: 'task.changed' | 'group.changed' | 'money.changed' | 'kitchen.changed' | 'notification';
   groupId?: string;
   taskId?: string;
   title?: string;

@@ -20,8 +20,12 @@ export function useLiveUpdates(): void {
 
     const refresh = (...keys: string[]) => keys.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
 
-    source.addEventListener('task.changed', () => refresh('today', 'tasks', 'calendar'));
-    source.addEventListener('group.changed', () => refresh('groups', 'group', 'today'));
+    // A paid bill changes money too.
+    source.addEventListener('task.changed', () => refresh('today', 'tasks', 'calendar', 'money', 'dashboard'));
+    source.addEventListener('money.changed', () => refresh('money', 'dashboard'));
+    // Someone in the family changed the plan, a recipe, or ticked something at the shop.
+    source.addEventListener('kitchen.changed', () => refresh('kitchen', 'dashboard'));
+    source.addEventListener('group.changed', () => refresh('groups', 'group', 'today', 'dashboard'));
     source.addEventListener('notification', (event) => {
       try {
         const data = JSON.parse((event as MessageEvent<string>).data) as { title?: string; body?: string };
@@ -29,7 +33,7 @@ export function useLiveUpdates(): void {
       } catch {
         // ignore malformed events
       }
-      refresh('notifications');
+      refresh('notifications', 'dashboard');
     });
 
     return () => source.close();

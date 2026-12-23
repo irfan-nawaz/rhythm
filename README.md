@@ -2,7 +2,8 @@
 
 Daily routines, chores, workouts and meals for a family, in one app. Rhythm
 reminds you when something isn't done on time, keeps a shared list of chores
-for the home, tracks gym sessions and logs food against macro goals.
+for the home, tracks gym sessions, plans the week's meals with a shopping
+list, and logs food against macro goals.
 
 This repository is a complete product built to practise operations on. The
 application code is finished and tested. Everything that turns it into a
@@ -25,7 +26,7 @@ rhythm/
 │   ├── src/scripts/    migrate and seed
 │   └── migrations/     plain SQL, applied in order
 ├── docs/            architecture and runtime contract
-└── compose.yaml     local Postgres, Valkey x2 and Mailpit (dependencies only)
+└── compose.yaml     local Postgres, Valkey x2, Mailpit and ntfy (dependencies only)
 ```
 
 | Layer | Choices |
@@ -39,6 +40,11 @@ rhythm/
 
 ## Features
 
+- **Home**: the page you land on. "Needs you" lists what wants attention
+  across the app, most urgent first, each with the one action it needs (tick
+  off a late tablet, mark a bill paid, see why money runs short). Below it, a
+  glance at today's tasks, money that's safe to spend, food, the shopping
+  list, weekly goals and workouts, showing only the parts someone uses.
 - **Today**: the day as a timeline, with each task due at its time. Overdue
   tasks turn turmeric; the header follows the real sky. Bills and one-offs
   that are still waiting stay at the top until they're done.
@@ -54,16 +60,38 @@ rhythm/
   Members can have accounts, or be managed by you (children). Invite people
   with a link you can send on WhatsApp; someone you set up yourself, such as
   a parent, can take over their own tasks on their own phone the same way.
-- **Reminders**: push, email and webhooks (Slack, Discord, Home Assistant)
-  when a task isn't done in time, and an optional heads-up when it's due. On
-  Android and desktop, the notification has Done and Snooze buttons. If it's
+- **Reminders**: push, email, the ntfy app and webhooks (Slack, Discord, Home
+  Assistant) when a task isn't done in time, and an optional heads-up when
+  it's due. On Android and desktop, and in the ntfy app, the notification has
+  Done and Snooze buttons. ntfy is a separate server Rhythm only posts to, so
+  your other self-hosted apps can share it. If it's
   still not done a while later, Rhythm can tell someone else: "if Papa hasn't
   taken his BP tablet by 9:30, tell me".
-- **Fitness**: workouts, sets, records and an estimated 1-rep max trend.
+- **Fitness**: workouts named as you like (Push day, Upper body), and
+  routines you start in a tap, with the one done longest ago marked up next.
+  Each exercise shows last time's sets and has the next set filled in, 2.5 kg
+  heavier when you hit every rep last time. Add your own exercises; see
+  records and an estimated 1-rep max trend. One workout is in progress at a
+  time, so going back and tapping Start again never makes a second one.
 - **Food**: a catalogue of Indian and everyday foods, custom foods, meals,
   macros against daily goals.
+- **Meal prep and groceries**: a group's recipes (ingredients for a number
+  of servings), a weekly plan of who eats what, and a "cook ahead" list that
+  adds up each recipe's servings for the week with the ingredients scaled.
+  The shopping list is worked out from the plan, sorted by aisle and shared:
+  whoever is at the shop ticks things off and the family sees it live. If
+  the plan grows after something was bought, it comes back with just the
+  difference. Staples like salt stay off the list until someone needs them,
+  and a planned meal can be logged to your own food log in one tap.
 - **Log once**: logging lunch on Food, or a workout on Fitness, ticks off the
   Lunch or Gym task on Today.
+- **Money**: accounts and what they're worth (bank, cash, deposits, stocks,
+  funds, PPF, gold), spending and income by category with monthly budgets,
+  bills, savings goals, and a target mix you set. A bill is a task with an
+  amount: it's on Today on its date, and paying it records the spending. A
+  daily forecast warns you before a bill comes up that your bank balance
+  won't cover. Everything is typed in; nothing connects to a bank, and money
+  is private to each person unless a bill is shared with a group.
 - **Themes**: light, dark, kids (brighter, rounder, bigger) and large text
   (for parents and grandparents). Saved per account.
 - **Languages**: English and Hindi. Missing translations fall back to English.
@@ -73,7 +101,7 @@ rhythm/
 You need Node.js 24 (`nvm use` reads `.nvmrc`) and Docker for the dependencies.
 
 ```bash
-# 1. Postgres, Valkey (cache and queue) and Mailpit
+# 1. Postgres, Valkey (cache and queue), Mailpit and ntfy
 docker compose up -d
 
 # 2. Backend: API on :4000, plus the worker and the scheduler
@@ -95,8 +123,11 @@ npm run dev
 Open http://localhost:3000 and sign in as `demo@rhythm.local` with password
 `rhythm-demo`, or create an account. The demo has six weeks of history and an
 example of each kind of schedule. `papa@rhythm.local` (same password) is Papa,
-whose BP tablet tells Demo when it's missed. Emails land in Mailpit at
-http://localhost:8025.
+whose BP tablet tells Demo when it's missed. Demo's money runs short just
+before payday, so the forecast has something to warn about. Home has ten
+recipes and this week planned, with the shopping half done by Papa. Emails
+land in Mailpit at http://localhost:8025. To try ntfy, turn it on in Settings
+and open the topic it shows in ntfy's web app at http://localhost:2586.
 
 | URL | What |
 |---|---|
@@ -104,6 +135,7 @@ http://localhost:8025.
 | http://localhost:4000/healthz, /readyz | API liveness and readiness |
 | http://localhost:9464/metrics | API metrics (worker 9465, scheduler 9466) |
 | http://localhost:8025 | Mailpit inbox |
+| http://localhost:2586 | ntfy web app (local ntfy server) |
 
 ## Production commands
 

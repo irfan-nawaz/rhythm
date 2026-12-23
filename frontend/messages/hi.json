@@ -9,12 +9,14 @@
   },
   "nav": {
     "main": "मुख्य",
+    "home": "होम",
     "today": "आज",
     "tasks": "काम",
     "fitness": "फ़िटनेस",
     "food": "खाना",
     "family": "परिवार",
-    "settings": "सेटिंग्स"
+    "settings": "सेटिंग्स",
+    "money": "पैसा"
   },
   "auth": {
     "signIn": "साइन इन करें",
@@ -100,5 +102,40 @@
     "themeHint": "आपके खाते में सेव होती है, इसलिए हर डिवाइस पर आपके साथ रहती है।",
     "language": "भाषा",
     "signOut": "साइन आउट करें"
+  },
+  "money": {
+    "title": "पैसा",
+    "tabs": {
+      "label": "पैसा",
+      "overview": "सारांश",
+      "spending": "खर्च",
+      "accounts": "खाते",
+      "bills": "बिल"
+    }
+  },
+  "kitchen": {
+    "tabs": {
+      "label": "खाना",
+      "log": "लॉग",
+      "plan": "योजना",
+      "recipes": "रेसिपी",
+      "groceries": "किराना"
+    },
+    "plan": {
+      "title": "खाने की योजना"
+    },
+    "recipes": {
+      "title": "रेसिपी"
+    },
+    "groceries": {
+      "title": "किराने की सूची"
+    }
+  },
+  "home": {
+    "needsYou": "आपके लिए ज़रूरी",
+    "tiles": {
+      "today": "आज",
+      "groceries": "किराना"
+    }
   }
 }

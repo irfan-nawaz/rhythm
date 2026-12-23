@@ -8,7 +8,9 @@ import { BusyButton, DayPicker, FormField, Sheet, SwitchRow } from '@/components
 import { useMe } from '@/components/me';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { api, errorMessage, type AutoComplete, type Group, type Member, type ScheduleType, type Task } from '@/lib/api';
+import { EXPENSE_CATEGORIES, api, errorMessage, type AutoComplete, type ExpenseCategory, type Group, type Member, type ScheduleType, type Task } from '@/lib/api';
+import { CATEGORY_EMOJI, parseAmount } from '@/lib/money';
+import { AmountInput } from '@/components/money-sheets';
 import { nowIn, weekdayNames } from '@/lib/time';
 
 const REPEATS: ScheduleType[] = ['daily', 'weekly', 'weekly_quota', 'every_n_days', 'after_done', 'monthly', 'yearly', 'once'];
@@ -39,15 +41,20 @@ interface Draft {
   escalateMemberId: string;
   escalateAfterMinutes: number;
   autoComplete: AutoComplete | '';
+  /** Empty for an ordinary task; with an amount it's a bill. */
+  amount: string;
+  moneyCategory: ExpenseCategory;
   active: boolean;
 }
 
-function toDraft(task: Task | null, groupId: string, today: string): Draft {
+function toDraft(task: Task | null, groupId: string, today: string, bill = false): Draft {
+  // A new bill starts as monthly on today's date, with the reminder on the day.
+  const billDefaults = !task && bill;
   return {
     groupId: task?.groupId ?? groupId,
     title: task?.title ?? '',
     emoji: task?.emoji ?? '',
-    scheduleType: task?.scheduleType ?? 'daily',
+    scheduleType: task?.scheduleType ?? (billDefaults ? 'monthly' : 'daily'),
     daysOfWeek: task?.scheduleType === 'weekly' ? (task.daysOfWeek ?? []) : [1, 3, 5],
     checkDay: task?.scheduleType === 'weekly_quota' ? (task.daysOfWeek?.[0] ?? 7) : 7,
     timesPerWeek: task?.timesPerWeek ?? 2,
@@ -59,11 +66,13 @@ function toDraft(task: Task | null, groupId: string, today: string): Draft {
     dueTime: task?.dueTime ?? '09:00',
     notify: task?.notify ?? true,
     remindAtDue: task?.remindAtDue ?? false,
-    graceMinutes: task?.graceMinutes ?? 15,
+    graceMinutes: task?.graceMinutes ?? (billDefaults ? 0 : 15),
     assigneeMemberId: task?.assigneeMemberId ?? '',
     escalateMemberId: task?.escalateMemberId ?? '',
     escalateAfterMinutes: task?.escalateAfterMinutes ?? 30,
     autoComplete: task?.autoComplete ?? '',
+    amount: task?.amount ? String(task.amount) : '',
+    moneyCategory: task?.moneyCategory ?? 'bills',
     active: task?.active ?? true,
   };
 }
@@ -88,29 +97,32 @@ function toBody(d: Draft) {
     escalateMemberId: d.notify && d.escalateMemberId ? d.escalateMemberId : null,
     escalateAfterMinutes: d.escalateAfterMinutes,
     autoComplete: d.autoComplete || null,
+    amount: parseAmount(d.amount),
+    moneyCategory: parseAmount(d.amount) ? d.moneyCategory : null,
     active: d.active,
   };
 }
 
-/** Create or edit a task. Pass task={null} to create one. */
-export function TaskEditor({ open, onOpenChange, task, groups }: { open: boolean; onOpenChange: (open: boolean) => void; task: Task | null; groups: Group[] }) {
+/** Create or edit a task. Pass task={null} to create one; `bill` starts a new one as a monthly bill. */
+export function TaskEditor({ open, onOpenChange, task, groups, bill = false }: { open: boolean; onOpenChange: (open: boolean) => void; task: Task | null; groups: Group[]; bill?: boolean }) {
   const t = useTranslations('taskEditor');
+  const tc = useTranslations('money.categories');
   const tMeals = useTranslations('food.meals');
   const locale = useLocale();
   const me = useMe();
   const today = nowIn(me.timezone).date;
   const queryClient = useQueryClient();
   const defaultGroup = groups.find((g) => g.kind === 'personal')?.id ?? groups[0]?.id ?? '';
-  const [draft, setDraft] = useState<Draft>(() => toDraft(task, defaultGroup, today));
+  const [draft, setDraft] = useState<Draft>(() => toDraft(task, defaultGroup, today, bill));
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
   useEffect(() => {
     if (open) {
-      setDraft(toDraft(task, defaultGroup, today));
+      setDraft(toDraft(task, defaultGroup, today, bill));
       setError(null);
     }
-  }, [open, task, defaultGroup, today]);
+  }, [open, task, defaultGroup, today, bill]);
 
   const members = useQuery({
     queryKey: ['group', draft.groupId],
@@ -124,6 +136,7 @@ export function TaskEditor({ open, onOpenChange, task, groups }: { open: boolean
     queryClient.invalidateQueries({ queryKey: ['tasks'] });
     queryClient.invalidateQueries({ queryKey: ['today'] });
     queryClient.invalidateQueries({ queryKey: ['calendar'] });
+    queryClient.invalidateQueries({ queryKey: ['money'] });
   };
 
   const save = useMutation({
@@ -171,7 +184,7 @@ export function TaskEditor({ open, onOpenChange, task, groups }: { open: boolean
     ));
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={task ? t('editTitle') : t('newTitle')}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={task ? t('editTitle') : bill ? t('newBill') : t('newTitle')}>
       <form onSubmit={submit} className="flex flex-col gap-5">
         {!task && groups.length > 1 ? (
           <FormField label={t('group')}>
@@ -192,8 +205,27 @@ export function TaskEditor({ open, onOpenChange, task, groups }: { open: boolean
             {(id) => <Input id={id} value={draft.emoji} onChange={(e) => set('emoji', e.target.value)} maxLength={8} className="text-center text-xl" placeholder="☕" />}
           </FormField>
           <FormField label={t('what')}>
-            {(id) => <Input id={id} value={draft.title} onChange={(e) => set('title', e.target.value)} required maxLength={100} placeholder={t('whatPlaceholder')} />}
+            {(id) => <Input id={id} value={draft.title} onChange={(e) => set('title', e.target.value)} required maxLength={100} placeholder={bill ? t('billPlaceholder') : t('whatPlaceholder')} />}
           </FormField>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label={t('amount')} hint={t('amountHint')}>
+            {(id) => <AmountInput id={id} value={draft.amount} onChange={(v) => set('amount', v)} currency={me.currency ?? 'INR'} required={bill && !task} />}
+          </FormField>
+          {parseAmount(draft.amount) ? (
+            <FormField label={t('moneyCategory')}>
+              {(id) => (
+                <NativeSelect id={id} value={draft.moneyCategory} onChange={(e) => set('moneyCategory', e.target.value as ExpenseCategory)}>
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <NativeSelectOption key={c} value={c}>
+                      {CATEGORY_EMOJI[c]} {tc(c)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </FormField>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-3">

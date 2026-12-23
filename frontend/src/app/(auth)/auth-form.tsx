@@ -35,7 +35,7 @@ export function AuthForm({ mode, next }: { mode: 'login' | 'register'; next?: st
       }
       // Nothing fetched while signed out (or as someone else) may be shown now.
       queryClient.clear();
-      router.replace(next ?? '/today');
+      router.replace(next ?? '/home');
       router.refresh();
     } catch (err) {
       setError(errorMessage(err, t('common.offline')));

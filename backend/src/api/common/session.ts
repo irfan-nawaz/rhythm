@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
 import type {} from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { cached, invalidate } from '../../cache.js';
 import { config } from '../../config.js';
 import { sql } from '../../db.js';
+import { hashToken, newToken } from '../../tokens.js';
 
 // Sessions: a random token in an httpOnly cookie, its SHA-256 hash in Postgres,
 // and a short-lived copy in the cache so most requests never touch the
@@ -28,12 +28,12 @@ declare module 'fastify' {
 export const SESSION_COOKIE = 'rhythm_sid';
 const CACHE_TTL_SECONDS = 300;
 
-/** Tokens (sessions, invite links) are stored only as their SHA-256. */
-export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+/** Tokens (sessions, invite links) are stored only as their SHA-256 (see tokens.ts). */
+export { hashToken };
 export const userCacheKey = (userId: string) => `user:${userId}`;
 
 export async function createSession(req: FastifyRequest, reply: FastifyReply, userId: string): Promise<void> {
-  const token = randomBytes(32).toString('base64url');
+  const token = newToken();
   const expiresAt = new Date(Date.now() + config.SESSION_TTL_DAYS * 24 * 3600 * 1000);
   await sql`
     insert into sessions (id, user_id, expires_at, user_agent, ip)

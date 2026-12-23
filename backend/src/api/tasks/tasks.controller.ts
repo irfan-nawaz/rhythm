@@ -1,21 +1,18 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import type { FastifyRequest } from 'fastify';
-import { DateTime } from 'luxon';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import type { Sql } from '../../db.js';
-import { addDays, carriesOver, hasDeadlineOn, isAvailableOn, todayIn } from '../../domain/schedule.js';
-import { createTask, normalizeTask, recomputeTaskTimes, taskFields } from '../../domain/tasks.js';
-import { QueueService, SQL } from '../../infra.module.js';
-import { notificationsCreated } from '../../metrics.js';
+import { addDays, todayIn } from '../../domain/schedule.js';
+import { removeBillPayment } from '../../domain/money-data.js';
+import { billFields, createTask, normalizeTask, recomputeTaskTimes, taskFields } from '../../domain/tasks.js';
+import { SQL } from '../../infra.module.js';
 import { AccessService } from '../common/access.service.js';
 import { CurrentUser } from '../common/auth.js';
 import { badRequest } from '../common/errors.js';
 import type { SessionUser } from '../common/session.js';
 import { isoDate, uuid } from '../common/validation.js';
 import { LiveService } from '../live/live.js';
+import { TaskActionsService } from './task-actions.service.js';
 import { TasksService } from './tasks.service.js';
-
-const MAX_BACKFILL_DAYS = 7;
 
 const createBody = taskFields.extend({ groupId: z.uuid() });
 const patchBody = taskFields.partial();
@@ -34,7 +31,7 @@ export class TasksController {
     private readonly access: AccessService,
     private readonly tasks: TasksService,
     private readonly live: LiveService,
-    private readonly queue: QueueService,
+    private readonly actions: TaskActionsService,
   ) {}
 
   /** Everyone in the group sees the change straight away (see live/live.ts). */
@@ -63,7 +60,7 @@ export class TasksController {
       select t.id, t.group_id, t.title, t.emoji, t.notes, t.schedule_type, t.days_of_week, t.due_time,
              t.times_per_week, t.start_date, t.interval_days, t.day_of_month, t.month_of_year,
              t.grace_minutes, t.notify, t.remind_at_due, t.escalate_member_id, t.escalate_after_minutes,
-             t.auto_complete, t.active, t.assignee_member_id, t.next_check_at,
+             t.auto_complete, t.amount, t.money_category, t.active, t.assignee_member_id, t.next_check_at,
              g.name as group_name, g.kind as group_kind, m.name as assignee_name, e.name as escalate_name
       from tasks t
       join groups g on g.id = t.group_id
@@ -90,6 +87,7 @@ export class TasksController {
     const visible = await this.access.requireTask(user.id, id);
     const [current] = await this.sql`select * from tasks where id = ${id}`;
     const merged = normalizeTask(taskFields.parse({ ...current, ...changes }), todayIn(visible.timezone));
+    const bill = billFields(merged);
     await this.assertAssigneeInGroup(merged.assigneeMemberId, visible.groupId);
     await this.assertEscalationTarget(merged.escalateMemberId, visible.groupId);
     await this.sql`
@@ -102,7 +100,8 @@ export class TasksController {
         month_of_year = ${merged.monthOfYear ?? null}, grace_minutes = ${merged.graceMinutes},
         notify = ${merged.notify}, remind_at_due = ${merged.remindAtDue},
         escalate_member_id = ${merged.escalateMemberId ?? null}, escalate_after_minutes = ${merged.escalateAfterMinutes},
-        auto_complete = ${merged.autoComplete ?? null}, active = ${merged.active}, updated_at = now()
+        auto_complete = ${merged.autoComplete ?? null}, amount = ${bill.amount}, money_category = ${bill.moneyCategory},
+        active = ${merged.active}, updated_at = now()
       where id = ${id}`;
     // Next check, heads-up and escalation, from the new schedule (and, for
     // after_done, from the last time it was done).
@@ -126,81 +125,25 @@ export class TasksController {
   }
 
   @Post('tasks/:id/complete')
-  async complete(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: dateBody }) body: z.infer<typeof dateBody>) {
-    const task = await this.access.requireTask(user.id, id);
-    const today = todayIn(task.timezone);
-    const date = body.date ?? today;
-    const day = DateTime.fromISO(date, { zone: task.timezone });
-    if (date > today) throw badRequest("You can't tick off a day that hasn't happened yet");
-    if (carriesOver(task) && task.scheduleType !== 'after_done') {
-      // A bill paid three weeks late still counts for the day it was due, so
-      // there's no backfill limit; the date must be one it was due on.
-      if (!hasDeadlineOn(task, day)) throw badRequest('This task is not scheduled on that day');
-    } else {
-      if (date < addDays(today, -MAX_BACKFILL_DAYS)) throw badRequest(`You can only fill in the last ${MAX_BACKFILL_DAYS} days`);
-      if (!isAvailableOn(task, day)) throw badRequest('This task is not scheduled on that day');
-    }
-
-    // Idempotent: ticking twice keeps the first completion.
-    const [completion] = await this.sql`
-      insert into task_completions (task_id, member_id, completed_by, occurrence_date)
-      values (${id}, ${task.assigneeMemberId ?? task.myMemberId}, ${user.id}, ${date})
-      on conflict (task_id, occurrence_date) do update set completed_at = task_completions.completed_at
-      returning occurrence_date, completed_at`;
-    // after_done counts its next date from now on.
-    if (task.scheduleType === 'after_done') await recomputeTaskTimes(this.sql, id);
-    this.changed(task.groupId, id);
-    return { completion };
+  complete(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: dateBody }) body: z.infer<typeof dateBody>) {
+    return this.actions.complete(user, id, body.date);
   }
 
-  /**
-   * "Remind me again in 15 minutes", from a notification's Snooze button. A
-   * new notification row with send_after, delivered by a delayed job. If the
-   * task is done by then, the worker cancels it instead of sending it.
-   */
+  /** "Remind me again in 15 minutes", from a notification's Snooze button (see TaskActionsService). */
   @Post('tasks/:id/snooze')
   @HttpCode(202)
-  async snooze(
-    @CurrentUser() user: SessionUser,
-    @Param('id', { schema: uuid }) id: string,
-    @Body({ schema: snoozeBody }) body: z.infer<typeof snoozeBody>,
-    @Req() req: FastifyRequest,
-  ) {
-    const task = await this.access.requireTask(user.id, id);
-    const date = body.date ?? todayIn(task.timezone);
-    const sendAfter = new Date(Date.now() + body.minutes * 60_000);
-    const [details] = await this.sql<{ emoji: string | null; assigneeName: string | null; assigneeUserId: string | null }[]>`
-      select t.emoji, m.name as assignee_name, m.user_id as assignee_user_id
-      from tasks t left join members m on m.id = t.assignee_member_id
-      where t.id = ${id}`;
-    const forSomeoneElse = details.assigneeName !== null && details.assigneeUserId !== user.id;
-    const title = `${details.emoji ?? '⏰'} ${task.title}`;
-    const message = forSomeoneElse ? `${details.assigneeName} still hasn't done this.` : 'Still to do. You asked to be reminded.';
-
-    // One snooze per minute per task: a double tap doesn't remind you twice.
-    const [notification] = await this.sql<{ id: string }[]>`
-      insert into notifications (user_id, task_id, kind, occurrence_key, title, body, url, send_after)
-      values (${user.id}, ${id}, 'task_snoozed', ${`${date}@${sendAfter.toISOString().slice(0, 16)}`},
-              ${title}, ${message}, '/today', ${sendAfter})
-      on conflict (user_id, task_id, kind, occurrence_key) do nothing
-      returning id`;
-    if (notification) {
-      notificationsCreated.inc({ kind: 'task_snoozed' });
-      try {
-        await this.queue.enqueueNotification(notification.id, body.minutes * 60_000);
-      } catch (err) {
-        // The row is saved; the scheduler's sweep queues it once it's due.
-        req.log.error({ err }, 'could not enqueue snoozed reminder');
-      }
-    }
-    return { remindAt: sendAfter };
+  snooze(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: snoozeBody }) body: z.infer<typeof snoozeBody>) {
+    return this.actions.snooze(user, id, body.minutes, body.date);
   }
 
   @Delete('tasks/:id/complete')
   @HttpCode(204)
   async uncomplete(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Query({ schema: dateQuery }) query: z.infer<typeof dateQuery>) {
     const task = await this.access.requireTask(user.id, id);
-    await this.sql`delete from task_completions where task_id = ${id} and occurrence_date = ${query.date ?? todayIn(task.timezone)}`;
+    const date = query.date ?? todayIn(task.timezone);
+    await this.sql`delete from task_completions where task_id = ${id} and occurrence_date = ${date}`;
+    // Not paid after all: the spending it recorded goes too.
+    if (task.amount) await removeBillPayment(this.sql, id, date);
     if (task.scheduleType === 'after_done') await recomputeTaskTimes(this.sql, id);
     this.changed(task.groupId, id);
   }

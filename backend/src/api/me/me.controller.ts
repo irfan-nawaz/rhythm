@@ -34,7 +34,8 @@ export class MeController {
   private async profile(userId: string) {
     const [profile] = await this.sql`
       select id, email, name, timezone, theme, locale, notify_push, notify_email,
-             kcal_target, protein_target_g, carbs_target_g, fat_target_g, created_at
+             kcal_target, protein_target_g, carbs_target_g, fat_target_g, created_at,
+             coalesce((select currency from money_settings where user_id = users.id), 'INR') as currency
       from users where id = ${userId}`;
     return profile;
   }

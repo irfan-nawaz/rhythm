@@ -25,7 +25,8 @@ export function niceScale(min: number, max: number, count = 3): { lo: number; hi
   return { lo, hi, ticks };
 }
 
-function useWidth<T extends HTMLElement>(): [(node: T | null) => (() => void) | undefined, number] {
+/** The element's width, kept up to date: charts draw to it. */
+export function useWidth<T extends HTMLElement>(): [(node: T | null) => (() => void) | undefined, number] {
   const [width, setWidth] = useState(0);
   const ref = useCallback((node: T | null) => {
     if (!node) return undefined;

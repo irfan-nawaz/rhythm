@@ -12,6 +12,7 @@ import {
   findStuckNotifications,
   type CheckResult,
 } from './due-tasks.js';
+import { checkMoney } from './money-check.js';
 
 const MAX_BATCHES_PER_TICK = 20;
 const SESSION_CLEANUP_EVERY_MS = 3600_000;
@@ -64,12 +65,14 @@ export class SchedulerService implements OnApplicationBootstrap, BeforeApplicati
     try {
       let checked = 0;
       let notified = 0;
-      // Heads-ups at the due time, then overdue checks, then escalations. Each
+      // Heads-ups at the due time, overdue checks, escalations, then money. Each
       // drains its backlog in batches, up to a limit per tick.
       const passes: (() => Promise<CheckResult>)[] = [
         () => checkDueNudges(this.sql, config.SCHEDULER_BATCH_SIZE),
         () => checkDueTasks(this.sql, config.SCHEDULER_BATCH_SIZE, config.NOTIFY_MAX_LATENESS_MINUTES),
         () => checkEscalations(this.sql, config.SCHEDULER_BATCH_SIZE, config.NOTIFY_MAX_LATENESS_MINUTES),
+        // Once a day per person who uses Money: will the coming bills be covered?
+        () => checkMoney(this.sql, config.SCHEDULER_BATCH_SIZE),
       ];
       for (const pass of passes) {
         for (let batch = 0; batch < MAX_BATCHES_PER_TICK && !this.stopping; batch += 1) {

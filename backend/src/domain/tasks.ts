@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Sql } from '../db.js';
 import { InvalidInputError } from './errors.js';
+import { EXPENSE_CATEGORIES, round2 } from './money.js';
 import { nextDeadline, nextDue, nextEscalation, todayIn, type Schedule } from './schedule.js';
 
 // Framework-free task logic, shared by the API, the scheduler and the seed script.
@@ -33,8 +34,17 @@ export const taskFields = z.object({
   escalateAfterMinutes: z.number().int().min(5).max(1440).default(30),
   /** Logging this meal, or a workout, ticks the task off. */
   autoComplete: z.enum(AUTO_COMPLETE).nullish(),
+  /** A bill: ticking it off records this much as spent (see domain/money-data.ts). */
+  amount: z.number().positive().max(10_000_000_000).nullish(),
+  moneyCategory: z.enum(EXPENSE_CATEGORIES).nullish(),
   active: z.boolean().default(true),
 });
+
+/** A bill's amount, to the paisa or cent, and its spending category ("bills" unless chosen). */
+export function billFields(t: Pick<TaskFields, 'amount' | 'moneyCategory'>): { amount: number | null; moneyCategory: string | null } {
+  if (!t.amount) return { amount: null, moneyCategory: null };
+  return { amount: round2(t.amount), moneyCategory: t.moneyCategory ?? 'bills' };
+}
 
 export type TaskFields = z.infer<typeof taskFields>;
 export type NormalizedTask = Omit<TaskFields, keyof Schedule> & Schedule;
@@ -126,20 +136,22 @@ export interface TaskRow extends Schedule {
   title: string;
   emoji: string | null;
   autoComplete: AutoComplete | null;
+  amount: number | null;
   [column: string]: unknown;
 }
 
 export async function createTask(db: Sql, groupId: string, timezone: string, createdBy: string, t: NormalizedTask): Promise<TaskRow> {
+  const bill = billFields(t);
   const [row] = await db<TaskRow[]>`
     insert into tasks (group_id, assignee_member_id, title, emoji, notes, schedule_type, days_of_week,
                        due_time, times_per_week, start_date, interval_days, day_of_month, month_of_year,
                        grace_minutes, notify, remind_at_due, escalate_member_id, escalate_after_minutes,
-                       auto_complete, active, next_check_at, next_nudge_at, next_escalation_at, created_by)
+                       auto_complete, amount, money_category, active, next_check_at, next_nudge_at, next_escalation_at, created_by)
     values (${groupId}, ${t.assigneeMemberId ?? null}, ${t.title}, ${t.emoji ?? null}, ${t.notes ?? null},
             ${t.scheduleType}, ${t.daysOfWeek}::smallint[], ${t.dueTime}, ${t.timesPerWeek},
             ${t.startDate ?? null}, ${t.intervalDays ?? null}, ${t.dayOfMonth ?? null}, ${t.monthOfYear ?? null},
             ${t.graceMinutes}, ${t.notify}, ${t.remindAtDue}, ${t.escalateMemberId ?? null}, ${t.escalateAfterMinutes},
-            ${t.autoComplete ?? null}, ${t.active}, ${firstCheck(t, timezone)}, ${firstNudge(t, timezone)},
+            ${t.autoComplete ?? null}, ${bill.amount}, ${bill.moneyCategory}, ${t.active}, ${firstCheck(t, timezone)}, ${firstNudge(t, timezone)},
             ${firstEscalation(t, timezone)}, ${createdBy})
     returning *`;
   return row;

@@ -5,43 +5,23 @@ import { BellOff, BellRing, Dumbbell, Plus, UtensilsCrossed } from 'lucide-react
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { EmptyState, ErrorNote, Loading, PageHeader } from '@/components/kit';
+import { useMe } from '@/components/me';
+import { useScheduleText } from '@/components/schedule-text';
 import { TaskEditor } from '@/components/task-editor';
 import { Button } from '@/components/ui/button';
 import { api, errorMessage, type Group, type Task } from '@/lib/api';
-import { formatDay, formatDayMonth, weekdayNames } from '@/lib/time';
+import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
 export default function TasksPage() {
   const t = useTranslations('tasks');
   const locale = useLocale();
+  const me = useMe();
   const [editing, setEditing] = useState<Task | null>(null);
   const [open, setOpen] = useState(false);
   const tasks = useQuery({ queryKey: ['tasks'], queryFn: () => api.get<{ tasks: Task[] }>('/api/tasks') });
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.get<{ groups: Group[] }>('/api/groups') });
-  const days = weekdayNames(locale);
-
-  function scheduleText(task: Task): string {
-    if (task.scheduleType === 'daily') return t('everyDay', { time: task.dueTime });
-    if (task.scheduleType === 'weekly') {
-      const list = task.daysOfWeek ?? [];
-      const label = list.join() === '1,2,3,4,5' ? t('weekdays') : list.join() === '6,7' ? t('weekends') : list.map((d) => days[d - 1]?.short).join(', ');
-      return t('onDays', { days: label, time: task.dueTime });
-    }
-    if (task.scheduleType === 'weekly_quota') {
-      return t('timesAWeek', { count: task.timesPerWeek ?? 1, day: days[(task.daysOfWeek?.[0] ?? 7) - 1]?.short ?? '', time: task.dueTime });
-    }
-    if (task.scheduleType === 'once') return t('onceOn', { date: formatDay(task.startDate ?? '', locale, 'short'), time: task.dueTime });
-    if (task.scheduleType === 'monthly') {
-      return task.dayOfMonth === 31 ? t('monthlyLast', { time: task.dueTime }) : t('monthlyOn', { day: task.dayOfMonth ?? 1, time: task.dueTime });
-    }
-    if (task.scheduleType === 'yearly') {
-      // 2028 is a leap year, so 29 February can be written out.
-      const date = `2028-${String(task.monthOfYear ?? 1).padStart(2, '0')}-${String(task.dayOfMonth ?? 1).padStart(2, '0')}`;
-      return t('yearlyOn', { date: formatDayMonth(date, locale, 'long'), time: task.dueTime });
-    }
-    if (task.scheduleType === 'every_n_days') return t('everyNDays', { count: task.intervalDays ?? 2, time: task.dueTime });
-    return t('afterDone', { count: task.intervalDays ?? 1, time: task.dueTime });
-  }
+  const scheduleText = useScheduleText();
 
   const openEditor = (task: Task | null) => {
     setEditing(task);
@@ -91,6 +71,7 @@ export default function TasksPage() {
                       <span className="block truncate font-semibold">{task.title}</span>
                       <span className="block truncate text-sm text-muted-foreground">
                         {scheduleText(task)}
+                        {task.amount ? `, ${formatMoney(task.amount, me.currency ?? 'INR', locale)}` : ''}
                         {task.assigneeName ? `, ${task.assigneeName}` : ''}
                       </span>
                     </span>

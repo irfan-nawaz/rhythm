@@ -4,7 +4,10 @@ import type { Sql } from '../db.js';
 import { SQL } from '../infra.module.js';
 import { logger } from '../logger.js';
 import { notificationDeliveries } from '../metrics.js';
+import { occurrenceDate } from '../domain/reminders.js';
 import { publishToUsers } from '../events.js';
+import { actionLinks, ntfyPayload, publish, type ActionLinks } from '../ntfy.js';
+import { hashToken, newToken } from '../tokens.js';
 import { deliverWebhook, type WebhookTarget } from '../webhooks.js';
 import { createMailer, isGoneSubscription, sendEmail, sendPush, type PushActions, type PushTarget } from './channels.js';
 
@@ -16,11 +19,6 @@ const ACTION_LABELS: Record<string, PushActions['labels']> = {
   en: { done: 'Done', snooze: 'Snooze 15 min' },
   hi: { done: 'हो गया', snooze: '15 मिनट बाद' },
 };
-
-/** The local date a reminder is about: occurrence keys start with it, except weekly quotas ('2026-W47'). */
-function occurrenceDate(occurrenceKey: string): string | null {
-  return /^\d{4}-\d{2}-\d{2}/.exec(occurrenceKey)?.[0] ?? null;
-}
 
 interface Pending {
   id: string;
@@ -37,6 +35,8 @@ interface Pending {
   email: string;
   notifyPush: boolean;
   notifyEmail: boolean;
+  /** The person's private ntfy topic, if they turned ntfy on. */
+  ntfyTopic: string | null;
 }
 
 @Injectable()
@@ -53,7 +53,7 @@ export class DeliveryService {
   async deliver(notificationId: string): Promise<DeliveryResult> {
     const [n] = await this.sql<Pending[]>`
       select n.id, n.kind, n.task_id, n.occurrence_key, n.created_at, n.user_id, n.title, n.body, n.url, n.status,
-             u.email, u.locale, u.notify_push, u.notify_email
+             u.email, u.locale, u.notify_push, u.notify_email, u.ntfy_topic
       from notifications n join users u on u.id = n.user_id
       where n.id = ${notificationId}`;
     if (!n) return 'missing';
@@ -70,10 +70,10 @@ export class DeliveryService {
         return 'cancelled';
       }
     }
-    // Reminders about a task get Done and Snooze buttons.
-    const actions: PushActions | undefined = n.taskId
-      ? { taskId: n.taskId, date, labels: ACTION_LABELS[n.locale] ?? ACTION_LABELS.en! }
-      : undefined;
+    // Reminders about a task get Done and Snooze buttons. A money warning
+    // names a bill too, but "Done" there would mark the bill paid.
+    const actions: PushActions | undefined =
+      n.taskId && n.kind.startsWith('task_') ? { taskId: n.taskId, date, labels: ACTION_LABELS[n.locale] ?? ACTION_LABELS.en! } : undefined;
 
     const used = new Set<string>();
     const errors: string[] = [];
@@ -106,6 +106,26 @@ export class DeliveryService {
       } catch (err) {
         errors.push(`email: ${(err as Error).message}`);
         notificationDeliveries.inc({ channel: 'email', result: 'failed' });
+      }
+    }
+
+    if (n.ntfyTopic && config.ntfyEnabled) {
+      try {
+        // The ntfy app's buttons call Rhythm without a session: a random token
+        // for this one reminder, kept only as its hash. A retry makes a new
+        // token, and the sequence ID makes ntfy replace the earlier notification.
+        let links: ActionLinks | undefined;
+        if (actions) {
+          const token = newToken(24);
+          await this.sql`update notifications set action_token = ${hashToken(token)} where id = ${n.id}`;
+          links = actionLinks(token, actions.labels);
+        }
+        await publish(ntfyPayload(n.ntfyTopic, n, links));
+        used.add('ntfy');
+        notificationDeliveries.inc({ channel: 'ntfy', result: 'sent' });
+      } catch (err) {
+        errors.push(`ntfy: ${(err as Error).message}`);
+        notificationDeliveries.inc({ channel: 'ntfy', result: 'failed' });
       }
     }
 

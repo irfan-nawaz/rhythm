@@ -6,7 +6,9 @@ import { config } from '../../config.js';
 import type { Sql } from '../../db.js';
 import { QueueService, SQL } from '../../infra.module.js';
 import { notificationsCreated } from '../../metrics.js';
+import { newTopic, subscribeLink } from '../../ntfy.js';
 import { CurrentUser, Public } from '../common/auth.js';
+import { conflict } from '../common/errors.js';
 import type { SessionUser } from '../common/session.js';
 
 const subscriptionBody = z.object({
@@ -14,6 +16,12 @@ const subscriptionBody = z.object({
   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
 });
 const endpointBody = z.object({ endpoint: z.string().max(2000) });
+
+/** What Settings shows about ntfy: the server phones subscribe to, and the person's private topic. */
+function ntfyState(topic: string | null) {
+  if (!config.ntfyEnabled || !config.ntfyPublicUrl) return { available: false, server: null, topic: null, link: null };
+  return { available: true, server: config.ntfyPublicUrl, topic, link: topic ? subscribeLink(config.ntfyPublicUrl, topic) : null };
+}
 
 @Controller('api')
 export class NotificationsController {
@@ -43,6 +51,30 @@ export class NotificationsController {
   @HttpCode(204)
   async unsubscribe(@CurrentUser() user: SessionUser, @Body({ schema: endpointBody }) body: z.infer<typeof endpointBody>) {
     await this.sql`delete from push_subscriptions where endpoint = ${body.endpoint} and user_id = ${user.id}`;
+  }
+
+  @Get('ntfy')
+  async ntfy(@CurrentUser() user: SessionUser) {
+    const [row] = await this.sql<{ ntfyTopic: string | null }[]>`select ntfy_topic from users where id = ${user.id}`;
+    return ntfyState(row?.ntfyTopic ?? null);
+  }
+
+  /**
+   * Turns ntfy on with a new private topic. Calling it again swaps the topic
+   * for a new one, so a topic that got out stops getting reminders.
+   */
+  @Post('ntfy')
+  async ntfyOn(@CurrentUser() user: SessionUser) {
+    if (!config.ntfyEnabled) throw conflict('ntfy is not set up on this server', 'ntfy_unavailable');
+    const topic = newTopic(config.NTFY_TOPIC_PREFIX);
+    await this.sql`update users set ntfy_topic = ${topic} where id = ${user.id}`;
+    return ntfyState(topic);
+  }
+
+  @Delete('ntfy')
+  @HttpCode(204)
+  async ntfyOff(@CurrentUser() user: SessionUser) {
+    await this.sql`update users set ntfy_topic = null where id = ${user.id}`;
   }
 
   @Get('notifications')

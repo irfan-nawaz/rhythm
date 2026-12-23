@@ -1,0 +1,34 @@
+diff --git a/backend/src/api/money/money.controller.ts b/backend/src/api/money/money.controller.ts
+index 39f971b..6d7fd73 100644
+--- a/backend/src/api/money/money.controller.ts
++++ b/backend/src/api/money/money.controller.ts
+@@ -117,6 +117,8 @@ const goalBody = z.object({
+   savedAmount: z.number().min(0).max(LIMIT).transform(round2).optional(),
+ });
+ 
++const goalAddBody = z.object({ amount });
++
+ const monthQuery = z.object({ month: month.optional() });
+ 
+ /** Keep the fields an income schedule uses, require them, clear the rest. */
+@@ -534,6 +536,20 @@ export class MoneyController {
+     return { ok: true };
+   }
+ 
++  /** "Put ₹2,000 towards the trip." */
++  @Post('goals/:id/add')
++  @HttpCode(200)
++  async addToGoal(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: goalAddBody }) body: z.infer<typeof goalAddBody>) {
++    const [goal] = await this.sql<{ accountId: string | null; savedAmount: number }[]>`
++      select account_id, saved_amount from money_goals where id = ${id} and user_id = ${user.id}`;
++    if (!goal) throw notFound('Goal not found');
++    if (goal.accountId) throw badRequest('This goal follows an account. Update the account instead.');
++    const savedAmount = round2(goal.savedAmount + body.amount);
++    await this.sql`update money_goals set saved_amount = ${savedAmount} where id = ${id}`;
++    this.changed(user.id);
++    return { savedAmount };
++  }
++
+   @Delete('goals/:id')
+   @HttpCode(204)
+   async deleteGoal(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {

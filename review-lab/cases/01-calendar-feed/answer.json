@@ -1,0 +1,20 @@
+{
+  "title": "Subscribe to Rhythm from Google Calendar",
+  "bug": "The route's parameter is called :secret, not :token. The request log only hides the address of routes with :token in them, so every calendar app's visit writes the full secret link into the logs.",
+  "effect": "Anyone who can read the logs can open that person's calendar feed.",
+  "severity": "high",
+  "kind": "security",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/tasks/feed.controller.ts",
+      "line": 46,
+      "endLine": 46
+    },
+    {
+      "file": "backend/src/api/tasks/feed.controller.ts",
+      "line": 48,
+      "endLine": 48
+    }
+  ]
+}

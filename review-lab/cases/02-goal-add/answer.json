@@ -1,0 +1,15 @@
+{
+  "title": "Put money towards a goal",
+  "bug": "It reads the total, adds in JavaScript and writes the result back. Two adds at the same time read the same total, and one of them is lost.",
+  "effect": "A double tap, or two phones, and money that was added disappears.",
+  "severity": "high",
+  "kind": "data",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/money/money.controller.ts",
+      "line": 547,
+      "endLine": 548
+    }
+  ]
+}

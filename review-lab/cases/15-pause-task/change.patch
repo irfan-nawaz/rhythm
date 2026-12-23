@@ -1,0 +1,32 @@
+diff --git a/backend/src/api/tasks/tasks.controller.ts b/backend/src/api/tasks/tasks.controller.ts
+index e90745a..2cf093d 100644
+--- a/backend/src/api/tasks/tasks.controller.ts
++++ b/backend/src/api/tasks/tasks.controller.ts
+@@ -148,6 +148,27 @@ export class TasksController {
+     this.changed(task.groupId, id);
+   }
+ 
++  /** Off Today and no reminders, until it's started again. Its history stays. */
++  @Post('tasks/:id/pause')
++  @HttpCode(204)
++  pause(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
++    return this.setActive(user, id, false);
++  }
++
++  @Delete('tasks/:id/pause')
++  @HttpCode(204)
++  resume(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
++    return this.setActive(user, id, true);
++  }
++
++  private async setActive(user: SessionUser, id: string, active: boolean): Promise<void> {
++    const task = await this.access.requireTask(user.id, id);
++    await this.sql`update tasks set active = ${active}, updated_at = now() where id = ${id}`;
++    // Clears the next reminder times of a paused task, and works them out again from now for a started one.
++    await recomputeTaskTimes(this.sql, id);
++    this.changed(task.groupId, id);
++  }
++
+   @Get('tasks/:id/history')
+   async history(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Query({ schema: historyQuery }) query: z.infer<typeof historyQuery>) {
+     const task = await this.access.requireTask(user.id, id);

@@ -1,0 +1,38 @@
+diff --git a/backend/src/api/kitchen/kitchen.controller.ts b/backend/src/api/kitchen/kitchen.controller.ts
+index b7c8469..d61a64f 100644
+--- a/backend/src/api/kitchen/kitchen.controller.ts
++++ b/backend/src/api/kitchen/kitchen.controller.ts
+@@ -46,6 +46,7 @@ const planBody = z
+   .refine((b) => b.recipeId || b.note, 'Pick a recipe or write a note');
+ const planPatch = z.object({ day: realDate, meal: z.enum(MEALS), recipeId: uuid.nullable(), note: note.nullable(), servings }).partial();
+ const copyBody = z.object({ from: realDate, to: realDate });
++const copyDayBody = z.object({ from: realDate, to: realDate }).refine((b) => b.from !== b.to, 'Pick a different day to copy to');
+ const logBody = z.object({ servings: z.number().positive().max(10).default(1) });
+ const weekQuery = z.object({ week: realDate.optional() });
+ const dayQuery = z.object({ date: realDate.optional() });
+@@ -251,6 +252,25 @@ export class KitchenController {
+     return { copied: copied.length };
+   }
+ 
++  /** Copies one day's meals onto another day, skipping any already there. */
++  @Post('groups/:groupId/meal-plan/copy-day')
++  async copyDay(@CurrentUser() user: SessionUser, @Param('groupId', { schema: uuid }) groupId: string, @Body({ schema: copyDayBody }) body: z.infer<typeof copyDayBody>) {
++    const group = await this.access.requireMember(user.id, groupId);
++    this.checkPlanDay(body.to, group.timezone);
++    const copied = await this.sql`
++      insert into meal_plan (group_id, day, meal, recipe_id, servings, note, created_by)
++      select group_id, ${body.to}::date, meal, recipe_id, servings, note, ${user.id}
++      from meal_plan p
++      where p.group_id = ${groupId} and p.day = ${body.from}
++        and not exists (
++          select 1 from meal_plan q
++          where q.group_id = p.group_id and q.day = ${body.to} and q.meal = p.meal
++            and q.recipe_id = p.recipe_id and q.note = p.note)
++      returning id`;
++    if (copied.length) this.changed(groupId);
++    return { copied: copied.length };
++  }
++
+   @Patch('meal-plan/:id')
+   async updateMeal(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: planPatch }) body: z.infer<typeof planPatch>) {
+     const entry = await this.requireEntry(user.id, id);

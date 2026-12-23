@@ -1,0 +1,15 @@
+{
+  "title": "Download what got done as a spreadsheet",
+  "bug": "completed_at is a moment, and `to` is a day. As a moment, 31 December means 31 December at 00:00 (UTC), so nothing from the last day is in the file.",
+  "effect": "The last day is always missing, and the day boundaries are UTC's, not the family's.",
+  "severity": "medium",
+  "kind": "dates",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/groups/groups.controller.ts",
+      "line": 108,
+      "endLine": 108
+    }
+  ]
+}

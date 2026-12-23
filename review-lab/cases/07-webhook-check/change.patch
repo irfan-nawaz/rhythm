@@ -1,0 +1,54 @@
+diff --git a/backend/src/api/webhooks/webhooks.controller.ts b/backend/src/api/webhooks/webhooks.controller.ts
+index 41d6127..3e7913d 100644
+--- a/backend/src/api/webhooks/webhooks.controller.ts
++++ b/backend/src/api/webhooks/webhooks.controller.ts
+@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post } from '@n
+ import { z } from 'zod';
+ import type { Sql } from '../../db.js';
+ import { SQL } from '../../infra.module.js';
+-import { assertWebhookUrl, newWebhookSecret } from '../../webhooks.js';
++import { assertWebhookUrl, newWebhookSecret, webhookAnswers } from '../../webhooks.js';
+ import { CurrentUser } from '../common/auth.js';
+ import { badRequest, notFound } from '../common/errors.js';
+ import type { SessionUser } from '../common/session.js';
+@@ -30,13 +30,15 @@ export class WebhooksController {
+   /** The secret is shown once, in this response; store it where the receiver can check signatures. */
+   @Post()
+   async create(@CurrentUser() user: SessionUser, @Body({ schema: createBody }) body: z.infer<typeof createBody>) {
++    let url: URL;
+     try {
+-      await assertWebhookUrl(body.url);
++      url = await assertWebhookUrl(body.url);
+     } catch (err) {
+       throw badRequest((err as Error).message);
+     }
+     const [{ count }] = await this.sql<{ count: number }[]>`select count(*)::int as count from webhooks where user_id = ${user.id}`;
+     if (count >= MAX_WEBHOOKS) throw badRequest(`You can have up to ${MAX_WEBHOOKS} webhooks`);
++    if (!(await webhookAnswers(url))) throw badRequest('Nothing answers at that address. Check it and try again.');
+     const [webhook] = await this.sql`
+       insert into webhooks (user_id, url, secret, description)
+       values (${user.id}, ${body.url}, ${newWebhookSecret()}, ${body.description ?? null})
+diff --git a/backend/src/webhooks.ts b/backend/src/webhooks.ts
+index 6b69616..f2d4688 100644
+--- a/backend/src/webhooks.ts
++++ b/backend/src/webhooks.ts
+@@ -65,6 +65,19 @@ export async function assertWebhookUrl(raw: string): Promise<URL> {
+   return url;
+ }
+ 
++/**
++ * Is anything there? Asked once, before a webhook is saved, so that a typo
++ * shows up in Settings rather than as a reminder that never came.
++ */
++export async function webhookAnswers(url: URL): Promise<boolean> {
++  try {
++    await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
++    return true;
++  } catch {
++    return false;
++  }
++}
++
+ export function newWebhookSecret(): string {
+   return `whsec_${randomBytes(24).toString('base64url')}`;
+ }

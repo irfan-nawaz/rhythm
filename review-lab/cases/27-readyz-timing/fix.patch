@@ -1,0 +1,16 @@
+diff --git a/backend/src/api/health/health.controller.ts b/backend/src/api/health/health.controller.ts
+index fef271c..4a748b1 100644
+--- a/backend/src/api/health/health.controller.ts
++++ b/backend/src/api/health/health.controller.ts
+@@ -86,9 +86,7 @@ export class HealthController {
+       return { status: 'draining' };
+     }
+     const [database, cache] = await Promise.all([check(() => this.sql`select 1`), check(() => this.cache.ping())]);
+-    const checks = { database, cache };
+-    const ready = Object.values(checks).every((c) => c.ok);
+-    reply.status(ready ? 200 : 503);
+-    return { status: ready ? 'ready' : 'not_ready', checks };
++    reply.status(database.ok ? 200 : 503);
++    return { status: database.ok ? 'ready' : 'not_ready', checks: { database, cache } };
+   }
+ }

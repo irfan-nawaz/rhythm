@@ -1,0 +1,8 @@
+diff --git a/backend/migrations/0009_drop_sort_order.sql b/backend/migrations/0009_drop_sort_order.sql
+new file mode 100644
+index 0000000..b4e8434
+--- /dev/null
++++ b/backend/migrations/0009_drop_sort_order.sql
+@@ -0,0 +1,2 @@
++-- Never used: dragging tasks into an order was never built.
++alter table tasks drop column sort_order;

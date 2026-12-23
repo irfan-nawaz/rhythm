@@ -1,0 +1,18 @@
+{
+  "title": "Leave a note on a task",
+  "bug": "A key that starts with a date means \"a reminder about that day\" to the worker (delivery.service.ts): if the task is ticked off that day, it cancels the notification instead of sending it.",
+  "effect": "Notes about a task that's already done, such as \"he took it, but only half\", never reach anyone.",
+  "severity": "high",
+  "kind": "jobs",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/tasks/tasks.controller.ts",
+      "line": 172,
+      "endLine": 172
+    }
+  ],
+  "alsoTrue": [
+    "Because the kind starts with task_, the notification also gets Done and Snooze buttons."
+  ]
+}

@@ -1,0 +1,10 @@
+diff --git a/backend/migrations/0009_recent_foods.sql b/backend/migrations/0009_recent_foods.sql
+new file mode 100644
+index 0000000..14c4103
+--- /dev/null
++++ b/backend/migrations/0009_recent_foods.sql
+@@ -0,0 +1,4 @@
++-- For GET /api/foods/recent: the newest entry of each food, per person.
++-- Building it holds up writes to food_entries for a moment (0.1 s for 60,000
++-- rows). It can't be built concurrently, since migrations run in a transaction.
++create index food_entries_recent_idx on food_entries (user_id, food_id, created_at desc) where food_id is not null;

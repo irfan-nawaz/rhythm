@@ -1,0 +1,15 @@
+{
+  "title": "Say how late a task is",
+  "bug": "An escalation fires some time after the deadline (escalate_after_minutes), and the old code took that delay off again before asking which day it was about. Now the delay stays in.",
+  "effect": "For a task due late in the evening, the escalation comes after midnight and looks at the next day: \"Papa hasn't taken his tablet\", although he has.",
+  "severity": "high",
+  "kind": "dates",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/scheduler/due-tasks.ts",
+      "line": 237,
+      "endLine": 237
+    }
+  ]
+}

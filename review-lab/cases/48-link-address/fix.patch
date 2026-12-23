@@ -1,0 +1,64 @@
+diff --git a/backend/.env.example b/backend/.env.example
+index 1df3ab0..88ee994 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -10,8 +10,8 @@ PORT=4000
+ HOST=0.0.0.0
+ # The public URL people open. Used in email links and webhook payloads.
+ APP_URL=http://localhost:3000
+-# The address in links inside emails and ntfy messages.
+-LINK_URL=http://localhost:3000
++# The address in links inside emails and ntfy messages, if it's not APP_URL.
++# LINK_URL=http://localhost:3000
+ # Send the session cookie over HTTPS only. Set true in every real environment.
+ COOKIE_SECURE=false
+ # How many proxies sit in front of the API (1 behind one load balancer), or
+diff --git a/backend/src/config.ts b/backend/src/config.ts
+index 65ac37d..1d047c9 100644
+--- a/backend/src/config.ts
++++ b/backend/src/config.ts
+@@ -38,8 +38,8 @@ const schema = z.object({
+   QUEUE_URL: z.string().default('redis://localhost:6380'),
+ 
+   APP_URL: z.string().default('http://localhost:3000'),
+-  // The address in links inside emails and ntfy messages.
+-  LINK_URL: z.string().default('http://localhost:3000'),
++  // The address in links inside emails and ntfy messages, if it's not APP_URL.
++  LINK_URL: optionalUrl,
+   COOKIE_SECURE: flag(false),
+   SESSION_TTL_DAYS: int(30),
+   TRUST_PROXY: z.string().default('false'),
+@@ -118,6 +118,7 @@ export const config = {
+   metricsPort: env.METRICS_PORT ?? defaultMetricsPorts[serviceName] ?? 9464,
+   trustProxy: parseTrustProxy(env.TRUST_PROXY),
+   shutdownDelayMs: env.SHUTDOWN_DELAY_MS ?? (env.NODE_ENV === 'production' ? 5000 : 0),
++  linkUrl: env.LINK_URL ?? env.APP_URL,
+   pushEnabled: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+   ntfyEnabled: Boolean(env.NTFY_URL),
+   ntfyPublicUrl: (env.NTFY_PUBLIC_URL ?? env.NTFY_URL)?.replace(/\/+$/, ''),
+diff --git a/backend/src/ntfy.ts b/backend/src/ntfy.ts
+index 0b57589..ceb8f5c 100644
+--- a/backend/src/ntfy.ts
++++ b/backend/src/ntfy.ts
+@@ -62,7 +62,7 @@ export function ntfyPayload(topic: string, message: NtfyMessage, links?: ActionL
+     topic,
+     title: message.title,
+     message: message.body,
+-    click: `${config.LINK_URL}${message.url}`,
++    click: `${config.linkUrl}${message.url}`,
+     // A retried delivery replaces the first notification instead of adding a
+     // second one, like the push tag (Android and the web app; iPhones ignore it).
+     sequence_id: message.id,
+diff --git a/backend/src/worker/channels.ts b/backend/src/worker/channels.ts
+index 91b1dc5..ca876f0 100644
+--- a/backend/src/worker/channels.ts
++++ b/backend/src/worker/channels.ts
+@@ -81,7 +81,7 @@ export async function sendEmail(mailer: Transporter, to: string, message: Messag
+     from: config.MAIL_FROM,
+     to,
+     subject: message.title,
+-    text: `${message.body}\n\nOpen Rhythm: ${config.LINK_URL}${message.url}`,
++    text: `${message.body}\n\nOpen Rhythm: ${config.linkUrl}${message.url}`,
+   });
+   if (config.SMTP_URL === 'log') logger.info({ email: JSON.parse(String(info.message)) }, 'email (logged, not sent)');
+ }

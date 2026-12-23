@@ -1,0 +1,15 @@
+{
+  "title": "Tell people when someone uses their invite",
+  "bug": "The job is queued inside the transaction. A worker can pick it up before the commit, find no such notification, and count the job as done.",
+  "effect": "Now and then the notification isn't sent, and when the queue is down nobody can join at all.",
+  "severity": "medium",
+  "kind": "jobs",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/invites/invites.controller.ts",
+      "line": 180,
+      "endLine": 180
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "title": "Copy one day of the meal plan",
+  "bug": "A meal has a recipe or a note, and the other one is null. `null = null` isn't true in SQL, so nothing ever counts as already there. The week copy uses `is not distinct from` for this.",
+  "effect": "Tapping twice plans every meal twice, and the shopping list doubles.",
+  "severity": "medium",
+  "kind": "data",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/kitchen/kitchen.controller.ts",
+      "line": 268,
+      "endLine": 268
+    }
+  ]
+}

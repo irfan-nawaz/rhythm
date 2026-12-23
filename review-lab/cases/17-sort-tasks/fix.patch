@@ -1,0 +1,22 @@
+diff --git a/backend/src/api/tasks/tasks.controller.ts b/backend/src/api/tasks/tasks.controller.ts
+index 69d9380..8b2b890 100644
+--- a/backend/src/api/tasks/tasks.controller.ts
++++ b/backend/src/api/tasks/tasks.controller.ts
+@@ -16,7 +16,7 @@ import { TasksService } from './tasks.service.js';
+ 
+ const createBody = taskFields.extend({ groupId: z.uuid() });
+ const patchBody = taskFields.partial();
+-const listQuery = z.object({ groupId: z.uuid().optional(), sort: z.string().max(60).optional() });
++const listQuery = z.object({ groupId: z.uuid().optional(), sort: z.enum(['due_time', 'title', 'created_at']).optional() });
+ const dateQuery = z.object({ date: isoDate.optional() });
+ // The body is optional: POST with no body means "today".
+ const dateBody = z.object({ date: isoDate.optional() }).default({});
+@@ -68,7 +68,7 @@ export class TasksController {
+       left join members m on m.id = t.assignee_member_id
+       left join members e on e.id = t.escalate_member_id
+       ${query.groupId ? this.sql`where t.group_id = ${query.groupId}` : this.sql``}
+-      order by ${query.sort ? this.sql.unsafe(`t.${query.sort}, `) : this.sql``}(g.kind = 'personal') desc, g.name, t.due_time, t.title`;
++      order by ${query.sort ? this.sql`t.${this.sql(query.sort)}, ` : this.sql``}(g.kind = 'personal') desc, g.name, t.due_time, t.title`;
+     return { tasks };
+   }
+ 

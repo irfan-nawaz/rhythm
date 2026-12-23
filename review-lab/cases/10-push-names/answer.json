@@ -1,0 +1,20 @@
+{
+  "title": "A clearer name for the day in push messages",
+  "bug": "The service worker that receives the message (frontend/public/sw.js) still reads data.date, which is now always empty.",
+  "effect": "Tapping Done on a reminder about yesterday ticks off today instead.",
+  "severity": "high",
+  "kind": "web",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/worker/channels.ts",
+      "line": 43,
+      "endLine": 43
+    },
+    {
+      "file": "frontend/public/sw.js",
+      "line": 28,
+      "endLine": 28
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+diff --git a/backend/src/api/tasks/feed.controller.ts b/backend/src/api/tasks/feed.controller.ts
+index 462e89e..fe7b5d6 100644
+--- a/backend/src/api/tasks/feed.controller.ts
++++ b/backend/src/api/tasks/feed.controller.ts
+@@ -43,10 +43,10 @@ export class FeedController {
+ 
+   /** Public because calendar apps can't sign in: the secret in the link stands for the person. */
+   @Public()
+-  @Get(':secret')
++  @Get(':token')
+   @RouteConfig(strictRateLimit)
+-  async feed(@Param('secret', { schema: tokenParam }) secret: string, @Res({ passthrough: true }) reply: FastifyReply) {
+-    const [user] = await this.sql<SessionUser[]>`select id, email, name, timezone from users where feed_token_hash = ${hashToken(secret)}`;
++  async feed(@Param('token', { schema: tokenParam }) token: string, @Res({ passthrough: true }) reply: FastifyReply) {
++    const [user] = await this.sql<SessionUser[]>`select id, email, name, timezone from users where feed_token_hash = ${hashToken(token)}`;
+     if (!user) throw notFound('Calendar');
+     const from = todayIn(user.timezone);
+     const to = addDays(from, DAYS_AHEAD);

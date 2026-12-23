@@ -1,0 +1,28 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index d907e48..9571b68 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -83,6 +83,23 @@ export class GroupsController {
+     };
+   }
+ 
++  /** What got ticked off in the last two weeks, newest first, and by whom. */
++  @Get(':id/activity')
++  async activity(@Param('id', { schema: uuid }) id: string) {
++    const [group] = await this.sql`select id from groups where id = ${id}`;
++    if (!group) throw notFound('Group');
++    const activity = await this.sql`
++      select c.id, c.occurrence_date, c.completed_at, t.title, t.emoji, coalesce(m.name, u.name) as done_by
++      from task_completions c
++      join tasks t on t.id = c.task_id
++      left join users u on u.id = c.completed_by
++      left join members m on m.group_id = t.group_id and m.user_id = c.completed_by
++      where t.group_id = ${id} and c.completed_at > now() - interval '14 days'
++      order by c.completed_at desc
++      limit 100`;
++    return { activity };
++  }
++
+   @Patch(':id')
+   async update(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: groupPatch }) body: Partial<GroupBody>) {
+     const me = await this.access.requireMember(user.id, id, ['owner', 'admin']);

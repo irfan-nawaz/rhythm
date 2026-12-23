@@ -1,0 +1,13 @@
+diff --git a/backend/src/api/nutrition/nutrition.controller.ts b/backend/src/api/nutrition/nutrition.controller.ts
+index 479bc70..ea6acd2 100644
+--- a/backend/src/api/nutrition/nutrition.controller.ts
++++ b/backend/src/api/nutrition/nutrition.controller.ts
+@@ -169,7 +169,7 @@ export class NutritionController {
+   /** "Same breakfast as yesterday": copies a meal from yesterday's log into today's. */
+   @Post('nutrition/repeat')
+   async repeat(@CurrentUser() user: SessionUser, @Body({ schema: repeatBody }) body: z.infer<typeof repeatBody>) {
+-    const today = new Date().toISOString().slice(0, 10);
++    const today = todayIn(user.timezone);
+     const copied = await this.sql`
+       insert into food_entries (user_id, food_id, food_name, eaten_on, meal, quantity_g, servings, kcal, protein_g, carbs_g, fat_g, recipe_id)
+       select user_id, food_id, food_name, ${today}::date, meal, quantity_g, servings, kcal, protein_g, carbs_g, fat_g, recipe_id

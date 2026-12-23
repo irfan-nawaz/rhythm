@@ -1,0 +1,22 @@
+diff --git a/backend/migrations/0006_kitchen.sql b/backend/migrations/0006_kitchen.sql
+index 2b3103e..d0f5365 100644
+--- a/backend/migrations/0006_kitchen.sql
++++ b/backend/migrations/0006_kitchen.sql
+@@ -6,7 +6,7 @@
+ create table recipes (
+   id uuid primary key default gen_random_uuid(),
+   group_id uuid not null references groups (id) on delete cascade,
+-  title text not null check (length(title) between 1 and 120),
++  title text not null check (length(title) between 1 and 80),
+   emoji text,
+   servings smallint not null default 2 check (servings between 1 and 50),
+   prep_minutes smallint check (prep_minutes between 0 and 1440),
+diff --git a/backend/migrations/0009_longer_recipe_titles.sql b/backend/migrations/0009_longer_recipe_titles.sql
+new file mode 100644
+index 0000000..0d95bb2
+--- /dev/null
++++ b/backend/migrations/0009_longer_recipe_titles.sql
+@@ -0,0 +1,3 @@
++-- Recipe titles up to 120 characters. Every existing title already fits.
++alter table recipes drop constraint recipes_title_check;
++alter table recipes add constraint recipes_title_check check (length(title) between 1 and 120);

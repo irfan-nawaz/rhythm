@@ -1,0 +1,21 @@
+diff --git a/backend/migrations/0009_drop_sort_order.sql b/backend/migrations/0009_drop_sort_order.sql
+deleted file mode 100644
+index b4e8434..0000000
+--- a/backend/migrations/0009_drop_sort_order.sql
++++ /dev/null
+@@ -1,2 +0,0 @@
+--- Never used: dragging tasks into an order was never built.
+-alter table tasks drop column sort_order;
+diff --git a/backend/src/api/tasks/tasks.service.ts b/backend/src/api/tasks/tasks.service.ts
+index bca179e..7fc41df 100644
+--- a/backend/src/api/tasks/tasks.service.ts
++++ b/backend/src/api/tasks/tasks.service.ts
+@@ -68,7 +68,7 @@ export class TasksService {
+              or m.user_id = ${user.id}
+              or (m.user_id is null and me.role in ('owner', 'admin'))
+              or t.escalate_member_id = me.id)
+-      order by t.due_time, t.sort_order, t.title`;
++      order by t.due_time, t.title`;
+   }
+ 
+   /** The latest completion of each task: what after_done counts from, and whether a carried-over occurrence is done. */

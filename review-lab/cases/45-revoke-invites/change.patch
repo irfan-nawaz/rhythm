@@ -1,0 +1,20 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index d907e48..08cec39 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -159,7 +159,14 @@ export class GroupsController {
+     const leaving = target.userId === user.id;
+     if (!leaving && !['owner', 'admin'].includes(me.role)) throw forbidden();
+     void this.live.publishToGroup(id, { type: 'group.changed' });
+-    await this.sql`delete from members where id = ${memberId}`;
++    await this.sql.begin(async (tx) => {
++      await tx`delete from members where id = ${memberId}`;
++      if (target.userId) {
++        await tx`
++          update invites set revoked_at = now()
++          where group_id = ${id} and created_by = ${target.userId} and revoked_at is null`;
++      }
++    });
+   }
+ 
+   /** Adds a ready-made routine, skipping tasks that already exist by title. */

@@ -1,0 +1,80 @@
+diff --git a/backend/migrations/0009_task_notes.sql b/backend/migrations/0009_task_notes.sql
+new file mode 100644
+index 0000000..273cee9
+--- /dev/null
++++ b/backend/migrations/0009_task_notes.sql
+@@ -0,0 +1,9 @@
++-- What people wrote about a task: "used the last of the salt".
++create table task_notes (
++  id uuid primary key default gen_random_uuid(),
++  task_id uuid not null references tasks (id) on delete cascade,
++  user_id uuid references users (id) on delete set null,
++  body text not null check (length(body) between 1 and 500),
++  created_at timestamptz not null default now()
++);
++create index task_notes_task_idx on task_notes (task_id, created_at desc);
+diff --git a/backend/src/api/tasks/tasks.controller.ts b/backend/src/api/tasks/tasks.controller.ts
+index e90745a..ce67ff4 100644
+--- a/backend/src/api/tasks/tasks.controller.ts
++++ b/backend/src/api/tasks/tasks.controller.ts
+@@ -4,7 +4,7 @@ import type { Sql } from '../../db.js';
+ import { addDays, todayIn } from '../../domain/schedule.js';
+ import { removeBillPayment } from '../../domain/money-data.js';
+ import { billFields, createTask, normalizeTask, recomputeTaskTimes, taskFields } from '../../domain/tasks.js';
+-import { SQL } from '../../infra.module.js';
++import { QueueService, SQL } from '../../infra.module.js';
+ import { AccessService } from '../common/access.service.js';
+ import { CurrentUser } from '../common/auth.js';
+ import { badRequest } from '../common/errors.js';
+@@ -20,6 +20,7 @@ const listQuery = z.object({ groupId: z.uuid().optional() });
+ const dateQuery = z.object({ date: isoDate.optional() });
+ // The body is optional: POST with no body means "today".
+ const dateBody = z.object({ date: isoDate.optional() }).default({});
++const noteBody = z.object({ text: z.string().trim().min(1).max(500) });
+ const historyQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
+ // date: the day the reminder was about (it can be yesterday's, late at night).
+ const snoozeBody = z.object({ minutes: z.number().int().min(5).max(240).default(15), date: isoDate.optional() }).default({ minutes: 15 });
+@@ -32,6 +33,7 @@ export class TasksController {
+     private readonly tasks: TasksService,
+     private readonly live: LiveService,
+     private readonly actions: TaskActionsService,
++    private readonly queue: QueueService,
+   ) {}
+ 
+   /** Everyone in the group sees the change straight away (see live/live.ts). */
+@@ -148,6 +150,35 @@ export class TasksController {
+     this.changed(task.groupId, id);
+   }
+ 
++  @Get('tasks/:id/notes')
++  async notes(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
++    await this.access.requireTask(user.id, id);
++    const notes = await this.sql`
++      select n.id, n.body, n.created_at, u.name as written_by
++      from task_notes n left join users u on u.id = n.user_id
++      where n.task_id = ${id} order by n.created_at desc limit 50`;
++    return { notes };
++  }
++
++  /** A note on a task, sent to everyone else in the group. */
++  @Post('tasks/:id/notes')
++  async addNote(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: noteBody }) body: z.infer<typeof noteBody>) {
++    const task = await this.access.requireTask(user.id, id);
++    const { note, notices } = await this.sql.begin(async (tx) => {
++      const [note] = await tx<{ id: string }[]>`
++        insert into task_notes (task_id, user_id, body) values (${id}, ${user.id}, ${body.text}) returning id, body, created_at`;
++      const notices = await tx<{ id: string }[]>`
++        insert into notifications (user_id, task_id, kind, occurrence_key, title, body, url)
++        select user_id, ${id}, 'task_note', ${`${todayIn(task.timezone)}@${note.id}`}, ${`💬 ${user.name} on ${task.title}`}, ${body.text}, '/today'
++        from members where group_id = ${task.groupId} and user_id is not null and user_id <> ${user.id}
++        returning id`;
++      return { note, notices };
++    });
++    for (const notice of notices) await this.queue.enqueueNotification(notice.id).catch(() => undefined); // the sweep retries
++    this.changed(task.groupId, id);
++    return { note };
++  }
++
+   @Get('tasks/:id/history')
+   async history(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Query({ schema: historyQuery }) query: z.infer<typeof historyQuery>) {
+     const task = await this.access.requireTask(user.id, id);

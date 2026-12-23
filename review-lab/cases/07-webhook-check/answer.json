@@ -1,0 +1,15 @@
+{
+  "title": "Catch typos in webhook addresses",
+  "bug": "fetch follows redirects by default. The address itself was checked, but a public address that redirects to a private one isn't checked again. Deliveries use redirect: 'manual' for this reason.",
+  "effect": "Someone can make the server send requests to addresses inside the private network, and learn from the error whether something is there.",
+  "severity": "high",
+  "kind": "security",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/webhooks.ts",
+      "line": 74,
+      "endLine": 74
+    }
+  ]
+}

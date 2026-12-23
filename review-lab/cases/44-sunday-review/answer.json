@@ -1,0 +1,15 @@
+{
+  "title": "The Sunday review: what got done this week",
+  "bug": "getUTCDay() is 0 on Sunday, so on Sundays the week starts tomorrow.",
+  "effect": "On the one day the card is shown, it looks at next week and is empty.",
+  "severity": "medium",
+  "kind": "dates",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/domain/review.ts",
+      "line": 7,
+      "endLine": 7
+    }
+  ]
+}

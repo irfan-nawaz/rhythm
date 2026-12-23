@@ -1,0 +1,15 @@
+{
+  "title": "Who did what: the activity list",
+  "bug": "It checks that the group exists, but not that the signed-in person is in it. Every other group route goes through AccessService.requireMember.",
+  "effect": "Anyone with an account who has a group's id can read what that family does and when.",
+  "severity": "critical",
+  "kind": "security",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/groups/groups.controller.ts",
+      "line": 88,
+      "endLine": 90
+    }
+  ]
+}

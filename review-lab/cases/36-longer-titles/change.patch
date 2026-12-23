@@ -1,0 +1,26 @@
+diff --git a/backend/migrations/0006_kitchen.sql b/backend/migrations/0006_kitchen.sql
+index d0f5365..2b3103e 100644
+--- a/backend/migrations/0006_kitchen.sql
++++ b/backend/migrations/0006_kitchen.sql
+@@ -6,7 +6,7 @@
+ create table recipes (
+   id uuid primary key default gen_random_uuid(),
+   group_id uuid not null references groups (id) on delete cascade,
+-  title text not null check (length(title) between 1 and 80),
++  title text not null check (length(title) between 1 and 120),
+   emoji text,
+   servings smallint not null default 2 check (servings between 1 and 50),
+   prep_minutes smallint check (prep_minutes between 0 and 1440),
+diff --git a/backend/src/api/kitchen/kitchen.controller.ts b/backend/src/api/kitchen/kitchen.controller.ts
+index b7c8469..ec77191 100644
+--- a/backend/src/api/kitchen/kitchen.controller.ts
++++ b/backend/src/api/kitchen/kitchen.controller.ts
+@@ -24,7 +24,7 @@ const ingredient = z.object({
+ });
+ const nutrient = z.number().min(0).max(1000).nullish();
+ const recipeFields = {
+-  title: z.string().trim().min(1).max(80),
++  title: z.string().trim().min(1).max(120),
+   emoji: z.string().trim().max(16).nullish(),
+   servings: z.number().int().min(1).max(50),
+   prepMinutes: z.number().int().min(0).max(1440).nullish(),

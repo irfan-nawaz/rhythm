@@ -1,0 +1,16 @@
+diff --git a/backend/src/worker/delivery.service.ts b/backend/src/worker/delivery.service.ts
+index 2d599d4..2fbc6a4 100644
+--- a/backend/src/worker/delivery.service.ts
++++ b/backend/src/worker/delivery.service.ts
+@@ -163,7 +163,10 @@ export class DeliveryService {
+ 
+     // Nothing worked: throw, and BullMQ retries with exponential backoff.
+     // Partial success is final, so nobody gets the same push twice.
+-    if (used.size === 0 && errors.length > 0) throw new Error(errors.join('; '));
++    if (used.size === 0 && errors.length > 0) {
++      await this.sql`update notifications set claimed_at = null where id = ${n.id}`; // the retry has to get it
++      throw new Error(errors.join('; '));
++    }
+ 
+     const status = used.size > 0 ? 'sent' : 'skipped'; // skipped: no channel enabled or set up for this person
+     await this.sql`

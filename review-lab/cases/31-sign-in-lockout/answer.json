@@ -1,0 +1,18 @@
+{
+  "title": "Lock sign-in after five wrong passwords",
+  "bug": "The counts live in the memory of one API process. Every other copy starts from zero, and a restart forgets them all.",
+  "effect": "With two copies running, someone gets ten guesses instead of five, and fresh ones after every deploy.",
+  "severity": "medium",
+  "kind": "jobs",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/auth/auth.controller.ts",
+      "line": 29,
+      "endLine": 29
+    }
+  ],
+  "alsoTrue": [
+    "The map only grows: every email someone types stays in it."
+  ]
+}

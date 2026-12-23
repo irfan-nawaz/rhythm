@@ -1,0 +1,15 @@
+{
+  "title": "Move several expenses to another account at once",
+  "bug": "It never checks that the account belongs to the person (requireAccount). An account's value adds up every entry that points at it, whoever made the entry.",
+  "effect": "Someone can move their own expenses onto another person's account and change that person's balance and forecast.",
+  "severity": "high",
+  "kind": "security",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/money/money.controller.ts",
+      "line": 408,
+      "endLine": 409
+    }
+  ]
+}

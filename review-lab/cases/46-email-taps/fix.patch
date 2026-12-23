@@ -1,0 +1,11 @@
+diff --git a/backend/src/links.ts b/backend/src/links.ts
+index 77a7af1..1fcd874 100644
+--- a/backend/src/links.ts
++++ b/backend/src/links.ts
+@@ -9,5 +9,5 @@ export function countedLink(path: string): string {
+ 
+ /** /api/go only sends people to Rhythm itself, never to another site. */
+ export function isOurs(link: string): boolean {
+-  return link.startsWith(config.APP_URL);
++  return new URL(link).origin === new URL(config.APP_URL).origin;
+ }

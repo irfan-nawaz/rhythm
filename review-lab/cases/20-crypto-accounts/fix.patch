@@ -1,0 +1,10 @@
+diff --git a/backend/migrations/0009_crypto_accounts.sql b/backend/migrations/0009_crypto_accounts.sql
+new file mode 100644
+index 0000000..d4aaa0a
+--- /dev/null
++++ b/backend/migrations/0009_crypto_accounts.sql
+@@ -0,0 +1,4 @@
++-- One more kind of account.
++alter table money_accounts drop constraint money_accounts_kind_check;
++alter table money_accounts add constraint money_accounts_kind_check
++  check (kind in ('bank', 'cash', 'deposit', 'stocks', 'funds', 'retirement', 'gold', 'crypto', 'property', 'other'));

@@ -1,0 +1,12 @@
+diff --git a/backend/src/api/money/money.controller.ts b/backend/src/api/money/money.controller.ts
+index d0f6220..ad218a3 100644
+--- a/backend/src/api/money/money.controller.ts
++++ b/backend/src/api/money/money.controller.ts
+@@ -404,6 +404,7 @@ export class MoneyController {
+   @Post('entries/move')
+   @HttpCode(200)
+   async moveEntries(@CurrentUser() user: SessionUser, @Body({ schema: moveBody }) body: z.infer<typeof moveBody>) {
++    await this.requireAccount(user.id, body.accountId);
+     const moved = await this.sql`
+       update money_entries set account_id = ${body.accountId}
+       where id in ${this.sql(body.ids)} and user_id = ${user.id}

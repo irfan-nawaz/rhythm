@@ -1,0 +1,100 @@
+diff --git a/backend/src/api/notifications/notifications.controller.ts b/backend/src/api/notifications/notifications.controller.ts
+index d2b04ac..3998fc0 100644
+--- a/backend/src/api/notifications/notifications.controller.ts
++++ b/backend/src/api/notifications/notifications.controller.ts
+@@ -1,11 +1,12 @@
+ import { randomUUID } from 'node:crypto';
+-import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Post, Req } from '@nestjs/common';
+-import type { FastifyRequest } from 'fastify';
++import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Post, Query, Req, Res } from '@nestjs/common';
++import type { FastifyReply, FastifyRequest } from 'fastify';
+ import { z } from 'zod';
+ import { config } from '../../config.js';
+ import type { Sql } from '../../db.js';
+ import { QueueService, SQL } from '../../infra.module.js';
+-import { notificationsCreated } from '../../metrics.js';
++import { isOurs } from '../../links.js';
++import { emailTaps, notificationsCreated } from '../../metrics.js';
+ import { newTopic, subscribeLink } from '../../ntfy.js';
+ import { CurrentUser, Public } from '../common/auth.js';
+ import { conflict } from '../common/errors.js';
+@@ -16,6 +17,7 @@ const subscriptionBody = z.object({
+   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+ });
+ const endpointBody = z.object({ endpoint: z.string().max(2000) });
++const goQuery = z.object({ to: z.url().max(500).refine(isOurs, 'Not a link to Rhythm') });
+ 
+ /** What Settings shows about ntfy: the server phones subscribe to, and the person's private topic. */
+ function ntfyState(topic: string | null) {
+@@ -37,6 +39,14 @@ export class NotificationsController {
+     return { publicKey: config.pushEnabled ? config.VAPID_PUBLIC_KEY : null };
+   }
+ 
++  /** Where links in emails point. Public: people often read mail on a device that isn't signed in. */
++  @Public()
++  @Get('go')
++  go(@Query({ schema: goQuery }) query: z.infer<typeof goQuery>, @Res() reply: FastifyReply) {
++    emailTaps.inc();
++    void reply.redirect(query.to, 302);
++  }
++
+   @Post('push/subscriptions')
+   async subscribe(@CurrentUser() user: SessionUser, @Body({ schema: subscriptionBody }) body: z.infer<typeof subscriptionBody>, @Req() req: FastifyRequest) {
+     await this.sql`
+diff --git a/backend/src/links.ts b/backend/src/links.ts
+new file mode 100644
+index 0000000..77a7af1
+--- /dev/null
++++ b/backend/src/links.ts
+@@ -0,0 +1,13 @@
++import { config } from './config.js';
++
++// Links in emails go through GET /api/go, which counts the tap and redirects.
++
++/** The counted version of a link to a page in the app, such as /today. */
++export function countedLink(path: string): string {
++  return `${config.APP_URL}/api/go?${new URLSearchParams({ to: `${config.APP_URL}${path}` })}`;
++}
++
++/** /api/go only sends people to Rhythm itself, never to another site. */
++export function isOurs(link: string): boolean {
++  return link.startsWith(config.APP_URL);
++}
+diff --git a/backend/src/metrics.ts b/backend/src/metrics.ts
+index b4b242a..1ec7100 100644
+--- a/backend/src/metrics.ts
++++ b/backend/src/metrics.ts
+@@ -48,6 +48,12 @@ export const notificationDeliveries = new client.Counter({
+   registers: [registry],
+ });
+ 
++export const emailTaps = new client.Counter({
++  name: 'email_link_taps_total',
++  help: 'Links in emails that were opened',
++  registers: [registry],
++});
++
+ export const jobDuration = new client.Histogram({
+   name: 'notification_job_duration_seconds',
+   help: 'Time to process one notification job',
+diff --git a/backend/src/worker/channels.ts b/backend/src/worker/channels.ts
+index f3e6f5f..2486ab7 100644
+--- a/backend/src/worker/channels.ts
++++ b/backend/src/worker/channels.ts
+@@ -1,6 +1,7 @@
+ import nodemailer, { type Transporter } from 'nodemailer';
+ import { sendNotification, WebPushError } from 'web-push';
+ import { config } from '../config.js';
++import { countedLink } from '../links.js';
+ import { logger } from '../logger.js';
+ 
+ // Delivery channels. Both call services outside your network (browser push
+@@ -81,7 +82,7 @@ export async function sendEmail(mailer: Transporter, to: string, message: Messag
+     from: config.MAIL_FROM,
+     to,
+     subject: message.title,
+-    text: `${message.body}\n\nOpen Rhythm: ${config.APP_URL}${message.url}`,
++    text: `${message.body}\n\nOpen Rhythm: ${countedLink(message.url)}`,
+   });
+   if (config.SMTP_URL === 'log') logger.info({ email: JSON.parse(String(info.message)) }, 'email (logged, not sent)');
+ }

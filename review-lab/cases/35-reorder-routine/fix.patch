@@ -1,0 +1,23 @@
+diff --git a/backend/src/api/fitness/fitness.controller.ts b/backend/src/api/fitness/fitness.controller.ts
+index 1c63c7b..e9b9e37 100644
+--- a/backend/src/api/fitness/fitness.controller.ts
++++ b/backend/src/api/fitness/fitness.controller.ts
+@@ -422,13 +422,14 @@ export class FitnessController {
+   async reorderRoutine(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: orderBody }) body: z.infer<typeof orderBody>) {
+     await this.requireRoutine(user.id, id);
+     await this.sql.begin(async (tx) => {
+-      const rows = await tx<{ position: number; exerciseId: string }[]>`
+-        select position, exercise_id from routine_exercises where routine_id = ${id} order by position for update`;
++      const rows = await tx<{ position: number }[]>`
++        select position from routine_exercises where routine_id = ${id} order by position for update`;
+       const same = rows.length === body.order.length && rows.every((r) => body.order.includes(r.position));
+       if (!same) throw badRequest('Send every place once');
++      // Two exercises can't share a place, even for a moment (it's the primary key), so move them all out of the way first.
++      await tx`update routine_exercises set position = position + 1000 where routine_id = ${id}`;
+       for (const [to, from] of body.order.entries()) {
+-        const { exerciseId } = rows.find((r) => r.position === from)!;
+-        await tx`update routine_exercises set position = ${to} where routine_id = ${id} and exercise_id = ${exerciseId}`;
++        await tx`update routine_exercises set position = ${to} where routine_id = ${id} and position = ${from + 1000}`;
+       }
+     });
+     return { routine: { id } };

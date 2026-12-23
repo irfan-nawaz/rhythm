@@ -1,0 +1,22 @@
+diff --git a/backend/src/domain/schedule.ts b/backend/src/domain/schedule.ts
+index dbff50d..feec4a2 100644
+--- a/backend/src/domain/schedule.ts
++++ b/backend/src/domain/schedule.ts
+@@ -307,13 +307,11 @@ export function upcomingDates(s: Schedule, from: string, count: number): string[
+   }
+   const monthly = s.scheduleType === 'monthly';
+   const first = DateTime.fromISO(from, { zone: 'UTC' }).set({ day: 1, ...(monthly ? {} : { month: s.monthOfYear ?? 1 }) });
+-  const step = monthly ? { months: 1 } : { years: 1 };
+-  let day = first.set({ day: dayInMonth(s.dayOfMonth, first) });
+-  if (isoDate(day) < from) day = day.plus(step);
+   const dates: string[] = [];
+-  while (dates.length < count) {
+-    dates.push(isoDate(day));
+-    day = day.plus(step);
++  for (let i = 0; dates.length < count; i += 1) {
++    const month = first.plus(monthly ? { months: i } : { years: i });
++    const date = isoDate(month.set({ day: dayInMonth(s.dayOfMonth, month) }));
++    if (date >= from) dates.push(date);
+   }
+   return dates;
+ }

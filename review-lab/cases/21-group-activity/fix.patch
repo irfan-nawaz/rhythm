@@ -1,0 +1,16 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index 9571b68..65398dc 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -85,9 +85,8 @@ export class GroupsController {
+ 
+   /** What got ticked off in the last two weeks, newest first, and by whom. */
+   @Get(':id/activity')
+-  async activity(@Param('id', { schema: uuid }) id: string) {
+-    const [group] = await this.sql`select id from groups where id = ${id}`;
+-    if (!group) throw notFound('Group');
++  async activity(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
++    await this.access.requireMember(user.id, id);
+     const activity = await this.sql`
+       select c.id, c.occurrence_date, c.completed_at, t.title, t.emoji, coalesce(m.name, u.name) as done_by
+       from task_completions c

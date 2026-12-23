@@ -1,0 +1,15 @@
+{
+  "title": "Remember when someone was last here",
+  "bug": "postgres.js sends a query only once something waits for it (await, then or catch). With void, this one is made and never sent.",
+  "effect": "last_seen_at stays empty for everyone, without an error anywhere.",
+  "severity": "medium",
+  "kind": "data",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/common/session.ts",
+      "line": 71,
+      "endLine": 71
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+diff --git a/backend/src/api/common/session.ts b/backend/src/api/common/session.ts
+index cdbf0b6..3d44022 100644
+--- a/backend/src/api/common/session.ts
++++ b/backend/src/api/common/session.ts
+@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+ import { cached, invalidate } from '../../cache.js';
+ import { config } from '../../config.js';
+ import { sql } from '../../db.js';
++import { logger } from '../../logger.js';
+ import { hashToken, newToken } from '../../tokens.js';
+ 
+ // Sessions: a random token in an httpOnly cookie, its SHA-256 hash in Postgres,
+@@ -68,7 +69,7 @@ async function resolveSession(token: string): Promise<SessionUser | null> {
+   return cached<SessionUser | null>(userCacheKey(userId), CACHE_TTL_SECONDS, async () => {
+     const [user] = await sql<SessionUser[]>`select id, email, name, timezone from users where id = ${userId}`;
+     // Only when the cache has expired: every few minutes at most. Nobody waits for it.
+-    if (user) void sql`update users set last_seen_at = now() where id = ${userId}`;
++    if (user) sql`update users set last_seen_at = now() where id = ${userId}`.catch((err: unknown) => logger.warn({ err }, 'could not save last_seen_at'));
+     return user ?? null;
+   });
+ }

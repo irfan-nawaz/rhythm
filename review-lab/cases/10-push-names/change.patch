@@ -1,0 +1,26 @@
+diff --git a/backend/src/worker/channels.ts b/backend/src/worker/channels.ts
+index f3e6f5f..3b80782 100644
+--- a/backend/src/worker/channels.ts
++++ b/backend/src/worker/channels.ts
+@@ -40,7 +40,7 @@ export function pushPayload(message: Message, actions?: PushActions) {
+     tag: message.id,
+     ...(actions && {
+       taskId: actions.taskId,
+-      date: actions.date,
++      occurrenceDate: actions.date,
+       actions: [
+         { action: 'done', title: actions.labels.done },
+         { action: 'snooze', title: actions.labels.snooze },
+diff --git a/backend/test/push.test.ts b/backend/test/push.test.ts
+index c2a65ea..74ac743 100644
+--- a/backend/test/push.test.ts
++++ b/backend/test/push.test.ts
+@@ -9,7 +9,7 @@ describe('pushPayload', () => {
+     const payload = pushPayload(message, { taskId: 't1', date: '2026-11-18', labels: { done: 'Done', snooze: 'Snooze 15 min' } });
+     assert.equal(payload.tag, 'n1');
+     assert.equal(payload.taskId, 't1');
+-    assert.equal(payload.date, '2026-11-18');
++    assert.equal(payload.occurrenceDate, '2026-11-18');
+     assert.deepEqual(
+       payload.actions?.map((a) => a.action),
+       ['done', 'snooze'],

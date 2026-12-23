@@ -1,0 +1,16 @@
+diff --git a/frontend/src/lib/safe-next.ts b/frontend/src/lib/safe-next.ts
+index 9c5909b..d90cebc 100644
+--- a/frontend/src/lib/safe-next.ts
++++ b/frontend/src/lib/safe-next.ts
+@@ -13,8 +13,7 @@ function decoded(value: string | undefined): string | undefined {
+  * straight after they've typed their password.
+  */
+ export function safeNext(value: string | string[] | undefined): string | undefined {
+-  const next = Array.isArray(value) ? value[0] : value;
+-  if (!next || next.startsWith('//') || next.startsWith('/\\') || next.length > 200) return undefined;
+-  const path = decoded(next);
+-  return path?.startsWith('/') ? path : undefined;
++  const next = decoded(Array.isArray(value) ? value[0] : value);
++  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\') || next.length > 200) return undefined;
++  return next;
+ }

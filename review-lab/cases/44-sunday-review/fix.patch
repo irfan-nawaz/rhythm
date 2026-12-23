@@ -1,0 +1,13 @@
+diff --git a/backend/src/domain/review.ts b/backend/src/domain/review.ts
+index 6a503e9..ca4feae 100644
+--- a/backend/src/domain/review.ts
++++ b/backend/src/domain/review.ts
+@@ -4,6 +4,7 @@ import { addDays } from './schedule.js';
+ 
+ /** Monday and Sunday of the week that `today` is in. */
+ export function reviewWeek(today: string): { start: string; end: string } {
+-  const start = addDays(today, 1 - new Date(today).getUTCDay());
++  const weekday = new Date(today).getUTCDay() || 7; // 1 = Monday ... 7 = Sunday
++  const start = addDays(today, 1 - weekday);
+   return { start, end: addDays(start, 6) };
+ }

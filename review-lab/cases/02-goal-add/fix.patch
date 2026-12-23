@@ -1,0 +1,20 @@
+diff --git a/backend/src/api/money/money.controller.ts b/backend/src/api/money/money.controller.ts
+index 6d7fd73..407802b 100644
+--- a/backend/src/api/money/money.controller.ts
++++ b/backend/src/api/money/money.controller.ts
+@@ -540,12 +540,11 @@ export class MoneyController {
+   @Post('goals/:id/add')
+   @HttpCode(200)
+   async addToGoal(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: goalAddBody }) body: z.infer<typeof goalAddBody>) {
+-    const [goal] = await this.sql<{ accountId: string | null; savedAmount: number }[]>`
+-      select account_id, saved_amount from money_goals where id = ${id} and user_id = ${user.id}`;
++    const [goal] = await this.sql<{ accountId: string | null }[]>`select account_id from money_goals where id = ${id} and user_id = ${user.id}`;
+     if (!goal) throw notFound('Goal not found');
+     if (goal.accountId) throw badRequest('This goal follows an account. Update the account instead.');
+-    const savedAmount = round2(goal.savedAmount + body.amount);
+-    await this.sql`update money_goals set saved_amount = ${savedAmount} where id = ${id}`;
++    const [{ savedAmount }] = await this.sql<{ savedAmount: number }[]>`
++      update money_goals set saved_amount = saved_amount + ${body.amount}::numeric where id = ${id} returning saved_amount`;
+     this.changed(user.id);
+     return { savedAmount };
+   }

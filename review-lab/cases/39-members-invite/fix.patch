@@ -1,0 +1,15 @@
+diff --git a/backend/src/api/invites/invites.controller.ts b/backend/src/api/invites/invites.controller.ts
+index 942acbd..2ccb180 100644
+--- a/backend/src/api/invites/invites.controller.ts
++++ b/backend/src/api/invites/invites.controller.ts
+@@ -67,8 +67,8 @@ export class GroupInvitesController {
+   async create(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: createBody }) body: z.infer<typeof createBody>) {
+     const me = await this.access.requireMember(user.id, id);
+     if (me.groupKind === 'personal') throw badRequest('Create a shared group to invite other people');
+-    // Taking over a managed member stays with owners and admins.
+-    if (me.role === 'member' && body.memberId) throw forbidden();
++    // Any member can bring in another member. Anything more takes an owner or admin.
++    if (me.role === 'member' && (body.memberId || body.role !== 'member')) throw forbidden();
+     if (body.memberId) {
+       const [member] = await this.sql<{ userId: string | null }[]>`select user_id from members where id = ${body.memberId} and group_id = ${id}`;
+       if (!member) throw notFound('Member');

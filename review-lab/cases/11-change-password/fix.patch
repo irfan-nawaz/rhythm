@@ -1,0 +1,14 @@
+diff --git a/backend/src/api/me/me.controller.ts b/backend/src/api/me/me.controller.ts
+index 602d606..e9c0c35 100644
+--- a/backend/src/api/me/me.controller.ts
++++ b/backend/src/api/me/me.controller.ts
+@@ -85,6 +85,8 @@ export class MeController {
+     if (!(await verify(row.passwordHash, body.current))) throw badRequest("That isn't your current password");
+     await this.sql`update users set password_hash = ${await hash(body.next)}, updated_at = now() where id = ${user.id}`;
+     const thisDevice = hashToken(req.cookies[SESSION_COOKIE] ?? '');
+-    await this.sql`delete from sessions where user_id = ${user.id} and id <> ${thisDevice}`;
++    const others = await this.sql<{ id: string }[]>`
++      delete from sessions where user_id = ${user.id} and id <> ${thisDevice} returning id`;
++    await this.cache.invalidate(...others.map((s) => `session:${s.id}`));
+   }
+ }

@@ -1,0 +1,15 @@
+{
+  "title": "Another address for links in reminders",
+  "bug": "LINK_URL has a default for local development and isn't in the list of settings that production must have. Where it isn't set, which is every existing server, it's quietly http://localhost:3000.",
+  "effect": "After the next deploy every link in every reminder points at localhost.",
+  "severity": "high",
+  "kind": "deploy",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/config.ts",
+      "line": 42,
+      "endLine": 42
+    }
+  ]
+}

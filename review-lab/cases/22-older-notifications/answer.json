@@ -1,0 +1,20 @@
+{
+  "title": "Load older notifications",
+  "bug": "Many notifications have exactly the same created_at: the scheduler writes a batch in one transaction, and now() doesn't move inside one. If the 30th shares its time with the 31st, `created_at <` skips the 31st.",
+  "effect": "Reminders that went out together are missing from the older pages.",
+  "severity": "medium",
+  "kind": "data",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/notifications/notifications.controller.ts",
+      "line": 84,
+      "endLine": 84
+    },
+    {
+      "file": "backend/src/api/notifications/notifications.controller.ts",
+      "line": 88,
+      "endLine": 88
+    }
+  ]
+}

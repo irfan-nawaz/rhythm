@@ -1,0 +1,13 @@
+diff --git a/backend/src/api/tasks/tasks.controller.ts b/backend/src/api/tasks/tasks.controller.ts
+index ce67ff4..af58ba1 100644
+--- a/backend/src/api/tasks/tasks.controller.ts
++++ b/backend/src/api/tasks/tasks.controller.ts
+@@ -169,7 +169,7 @@ export class TasksController {
+         insert into task_notes (task_id, user_id, body) values (${id}, ${user.id}, ${body.text}) returning id, body, created_at`;
+       const notices = await tx<{ id: string }[]>`
+         insert into notifications (user_id, task_id, kind, occurrence_key, title, body, url)
+-        select user_id, ${id}, 'task_note', ${`${todayIn(task.timezone)}@${note.id}`}, ${`💬 ${user.name} on ${task.title}`}, ${body.text}, '/today'
++        select user_id, ${id}, 'note_added', ${`note:${note.id}`}, ${`💬 ${user.name} on ${task.title}`}, ${body.text}, '/today'
+         from members where group_id = ${task.groupId} and user_id is not null and user_id <> ${user.id}
+         returning id`;
+       return { note, notices };

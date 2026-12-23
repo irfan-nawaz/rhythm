@@ -1,0 +1,25 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 0de10d5..4030622 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -455,6 +455,20 @@ Back up Postgres (point-in-time recovery). The queue's AOF only protects jobs
+ in flight; losing it entirely costs at most the reminders in it, and the
+ sweep re-enqueues anything still marked `queued`. The cache needs no backup.
+ 
++### After restoring an older backup
++
++Restoring Postgres to an earlier moment has three effects worth knowing:
++
++- **Run the migrations.** The backup may be from before the latest one. They
++  only add what's missing.
++- **Empty the cache** (`FLUSHALL` on the cache instance, not the queue). It can
++  hold a few minutes of data from after the backup.
++- **Some people have to sign in again.** Sessions are rows too: anyone who
++  signed in after the backup was taken isn't in it.
++
++Jobs in the queue for notifications that no longer exist do no harm: the worker
++finds no such row and moves on.
++
+ ## What will break first
+ 
+ Ordered roughly by how soon a global load test will find it.

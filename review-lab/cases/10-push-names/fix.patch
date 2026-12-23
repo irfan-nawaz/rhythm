@@ -1,0 +1,22 @@
+diff --git a/frontend/public/sw.js b/frontend/public/sw.js
+index c121891..9ae1d00 100644
+--- a/frontend/public/sw.js
++++ b/frontend/public/sw.js
+@@ -8,7 +8,7 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
+ // The worker sends { title, body, url, tag } (see pushPayload in
+ // backend/src/worker/channels.ts); tag is the notification id, so a retried
+ // delivery replaces the first one instead of showing twice. Reminders about a
+-// task also carry taskId, date and two actions: Done and Snooze.
++// task also carry taskId, occurrenceDate and two actions: Done and Snooze.
+ self.addEventListener('push', (event) => {
+   let data = {};
+   try {
+@@ -25,7 +25,7 @@ self.addEventListener('push', (event) => {
+       // Chrome on Android and desktop shows these as buttons. Safari doesn't
+       // support them, so on an iPhone a tap opens the app instead.
+       actions: data.taskId && Array.isArray(data.actions) ? data.actions : [],
+-      data: { url: data.url || '/today', taskId: data.taskId, date: data.date },
++      data: { url: data.url || '/today', taskId: data.taskId, date: data.occurrenceDate },
+     }),
+   );
+ });

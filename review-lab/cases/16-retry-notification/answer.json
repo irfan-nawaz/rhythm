@@ -1,0 +1,15 @@
+{
+  "title": "Try a failed notification again",
+  "bug": "The job's id is the notification's id, and failed jobs stay in the queue for a week (queue.ts). Adding a job whose id exists does nothing, so the retry is never queued. The sweep has the same problem.",
+  "effect": "\"Try again\" changes \"failed\" into \"queued\", and then nothing happens.",
+  "severity": "high",
+  "kind": "jobs",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/notifications/notifications.controller.ts",
+      "line": 98,
+      "endLine": 98
+    }
+  ]
+}

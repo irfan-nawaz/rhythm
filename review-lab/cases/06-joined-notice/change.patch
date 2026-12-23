@@ -1,0 +1,35 @@
+diff --git a/backend/src/api/invites/invites.controller.ts b/backend/src/api/invites/invites.controller.ts
+index 18d0283..bcb5111 100644
+--- a/backend/src/api/invites/invites.controller.ts
++++ b/backend/src/api/invites/invites.controller.ts
+@@ -5,7 +5,7 @@ import type { FastifyRequest } from 'fastify';
+ import { z } from 'zod';
+ import { config } from '../../config.js';
+ import type { Sql } from '../../db.js';
+-import { SQL } from '../../infra.module.js';
++import { QueueService, SQL } from '../../infra.module.js';
+ import { AccessService } from '../common/access.service.js';
+ import { CurrentUser, Public, strictRateLimit } from '../common/auth.js';
+ import { badRequest, conflict, notFound } from '../common/errors.js';
+@@ -98,6 +98,7 @@ export class InvitesController {
+   constructor(
+     @Inject(SQL) private readonly sql: Sql,
+     private readonly live: LiveService,
++    private readonly queue: QueueService,
+   ) {}
+ 
+   private async usable(token: string): Promise<UsableInvite> {
+@@ -170,6 +171,13 @@ export class InvitesController {
+         await tx`insert into members (group_id, user_id, name, role) values (${invite.groupId}, ${user.id}, ${user.name}, 'member')`;
+       }
+       await tx`update invites set uses = uses + 1 where id = ${invite.id}`;
++      const [notice] = await tx<{ id: string }[]>`
++        insert into notifications (user_id, kind, occurrence_key, title, body, url)
++        select created_by, 'group_joined', ${`joined:${invite.groupId}:${user.id}`}, ${`👋 ${user.name} joined`}, 'They used your invite link.', ${`/groups/${invite.groupId}`}
++        from invites where id = ${invite.id} and created_by is not null
++        on conflict do nothing
++        returning id`;
++      if (notice) await this.queue.enqueueNotification(notice.id);
+       return { groupId: invite.groupId, joined: true };
+     });
+ 

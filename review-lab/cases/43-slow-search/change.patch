@@ -1,0 +1,24 @@
+diff --git a/backend/src/api/nutrition/nutrition.controller.ts b/backend/src/api/nutrition/nutrition.controller.ts
+index aa56d57..4f3d547 100644
+--- a/backend/src/api/nutrition/nutrition.controller.ts
++++ b/backend/src/api/nutrition/nutrition.controller.ts
+@@ -61,11 +61,14 @@ export class NutritionController {
+   async search(@CurrentUser() user: SessionUser, @Query({ schema: searchQuery }) query: z.infer<typeof searchQuery>) {
+     const contains = likePattern(query.q);
+     const prefix = likePattern(query.q, 'prefix');
+-    const catalog = await this.cache.cached(`foods:catalog:${query.limit}:${query.q.toLowerCase()}`, 600, () => this.sql`
+-      select ${this.columns()}, false as custom from foods
+-      where owner_user_id is null and name ilike ${contains}
+-      order by (name ilike ${prefix}) desc, name
+-      limit ${query.limit}`);
++    const catalog = await this.cache.cached(`foods:catalog:${query.limit}:${query.q.toLowerCase()}`, 600, async () => {
++      await this.sql`set statement_timeout = '2s'`;
++      return this.sql`
++        select ${this.columns()}, false as custom from foods
++        where owner_user_id is null and name ilike ${contains}
++        order by (name ilike ${prefix}) desc, name
++        limit ${query.limit}`;
++    });
+     const mine = await this.sql`
+       select ${this.columns()}, true as custom from foods
+       where owner_user_id = ${user.id} and name ilike ${contains}

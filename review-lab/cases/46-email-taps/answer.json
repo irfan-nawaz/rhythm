@@ -1,0 +1,15 @@
+{
+  "title": "Count how often people open Rhythm from an email",
+  "bug": "The check compares the start of the text, not the site. https://rhythm.example.com.evil.example/ starts with https://rhythm.example.com too, and so does https://rhythm.example.com@evil.example/.",
+  "effect": "A link that begins with the real address can send people to a copy of the sign-in page.",
+  "severity": "medium",
+  "kind": "security",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/links.ts",
+      "line": 12,
+      "endLine": 12
+    }
+  ]
+}

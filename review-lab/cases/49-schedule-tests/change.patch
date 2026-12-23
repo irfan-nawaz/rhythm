@@ -1,0 +1,32 @@
+diff --git a/backend/test/schedule.test.ts b/backend/test/schedule.test.ts
+index 9b4e12f..2be6b7f 100644
+--- a/backend/test/schedule.test.ts
++++ b/backend/test/schedule.test.ts
+@@ -237,6 +237,27 @@ describe('once', () => {
+   });
+ });
+ 
++describe('dates at the edges', () => {
++  const base = { daysOfWeek: null, dueTime: '09:00', timesPerWeek: null, graceMinutes: 0 };
++
++  it('keeps a birthday on 29 February on the 28th in other years', () => {
++    const birthday: Schedule = { ...base, scheduleType: 'yearly', monthOfYear: 2, dayOfMonth: 29 };
++    assert.equal(latestOccurrence(birthday, IST, '2027-03-01'), '2027-02-28');
++    assert.equal(latestOccurrence(birthday, IST, '2028-03-01'), '2028-02-29');
++  });
++
++  it('puts the 31st on the last day of a shorter month', () => {
++    const rent: Schedule = { ...base, scheduleType: 'monthly', dayOfMonth: 31 };
++    assert.deepEqual(scheduledBetween(rent, '2027-01-01', '2027-04-30'), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
++  });
++
++  it('never makes a one-off due before its day', () => {
++    const passport: Schedule = { ...base, scheduleType: 'once', startDate: '2027-01-10' };
++    assert.equal(latestOccurrence(passport, IST, '2027-01-09'), null);
++    assert.equal(latestOccurrence(passport, IST, '2027-01-10'), '2027-01-10');
++  });
++});
++
+ describe('nextEscalation', () => {
+   // Deadline 07:45 (07:30 plus 15 minutes' grace); tell someone 30 minutes later.
+   it("is the delay after a deadline, even once that deadline has passed", () => {

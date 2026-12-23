@@ -1,0 +1,48 @@
+diff --git a/backend/src/api/health/health.controller.ts b/backend/src/api/health/health.controller.ts
+index 3c909c9..fef271c 100644
+--- a/backend/src/api/health/health.controller.ts
++++ b/backend/src/api/health/health.controller.ts
+@@ -29,8 +29,15 @@ export class DrainState implements BeforeApplicationShutdown {
+   }
+ }
+ 
+-async function check(probe: () => Promise<unknown>, timeoutMs = 1000): Promise<boolean> {
++interface Check {
++  ok: boolean;
++  ms: number;
++}
++
++async function check(probe: () => Promise<unknown>, timeoutMs = 1000): Promise<Check> {
+   let timer: NodeJS.Timeout | undefined;
++  const started = performance.now();
++  const result = (ok: boolean) => ({ ok, ms: Math.round(performance.now() - started) });
+   try {
+     await Promise.race([
+       probe(),
+@@ -38,9 +45,9 @@ async function check(probe: () => Promise<unknown>, timeoutMs = 1000): Promise<b
+         timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+       }),
+     ]);
+-    return true;
++    return result(true);
+   } catch {
+-    return false;
++    return result(false);
+   } finally {
+     clearTimeout(timer);
+   }
+@@ -79,10 +86,9 @@ export class HealthController {
+       return { status: 'draining' };
+     }
+     const [database, cache] = await Promise.all([check(() => this.sql`select 1`), check(() => this.cache.ping())]);
+-    reply.status(database ? 200 : 503);
+-    return {
+-      status: database ? 'ready' : 'not_ready',
+-      checks: { database: database ? 'ok' : 'failing', cache: cache ? 'ok' : 'degraded' },
+-    };
++    const checks = { database, cache };
++    const ready = Object.values(checks).every((c) => c.ok);
++    reply.status(ready ? 200 : 503);
++    return { status: ready ? 'ready' : 'not_ready', checks };
+   }
+ }

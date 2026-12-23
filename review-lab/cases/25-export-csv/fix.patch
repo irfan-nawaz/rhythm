@@ -1,0 +1,13 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index 7649f1e..24df3f9 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -105,7 +105,7 @@ export class GroupsController {
+       left join users u on u.id = c.completed_by
+       left join members m on m.group_id = t.group_id and m.user_id = c.completed_by
+       where t.group_id = ${id}
+-        and c.completed_at between ${query.from} and ${query.to}
++        and (c.completed_at at time zone ${group.timezone})::date between ${query.from} and ${query.to}
+       order by c.completed_at`;
+     void reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="rhythm.csv"');
+     return ['"Day","Task","Done by"', ...rows.map((r) => [r.day, r.title, r.doneBy].map(cell).join(','))].join('\r\n');

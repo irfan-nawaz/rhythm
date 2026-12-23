@@ -1,0 +1,15 @@
+{
+  "title": "Show in /readyz how long the checks take",
+  "bug": "Readiness now needs the cache too. The app is built to work without it, only slower, and the comment above the route says so.",
+  "effect": "When the cache restarts, every API pod is taken out of service at once and the whole app is down.",
+  "severity": "high",
+  "kind": "deploy",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/health/health.controller.ts",
+      "line": 90,
+      "endLine": 91
+    }
+  ]
+}

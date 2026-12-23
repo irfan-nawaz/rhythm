@@ -1,0 +1,15 @@
+{
+  "title": "A PIN for Money on the kitchen tablet",
+  "bug": "Checking the PIN has no strict rate limit, so only the general limit of 300 requests a minute applies. A four-digit PIN has 10,000 possibilities.",
+  "effect": "A script on the tablet finds the PIN in about half an hour, usually in half that.",
+  "severity": "medium",
+  "kind": "security",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/me/me.controller.ts",
+      "line": 87,
+      "endLine": 89
+    }
+  ]
+}

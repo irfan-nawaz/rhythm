@@ -1,0 +1,51 @@
+diff --git a/backend/src/api/tasks/calendar.controller.ts b/backend/src/api/tasks/calendar.controller.ts
+index 08008b1..7ed2aaf 100644
+--- a/backend/src/api/tasks/calendar.controller.ts
++++ b/backend/src/api/tasks/calendar.controller.ts
+@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
+ import { z } from 'zod';
+ import type { Sql } from '../../db.js';
+ import { buildCalendar, type CalendarTask } from '../../domain/calendar.js';
++import { reviewWeek } from '../../domain/review.js';
+ import { todayIn, weekOf } from '../../domain/schedule.js';
+ import { SQL } from '../../infra.module.js';
+ import { CurrentUser } from '../common/auth.js';
+@@ -35,6 +36,23 @@ export class CalendarController {
+     private readonly tasks: TasksService,
+   ) {}
+ 
++  /** This week's ticks per person, for the Sunday card on Home. */
++  @Get('review')
++  async review(@CurrentUser() user: SessionUser) {
++    const { start, end } = reviewWeek(todayIn(user.timezone));
++    const people = await this.sql`
++      select coalesce(m.name, u.name) as name, count(*)::int as done
++      from task_completions c
++      join tasks t on t.id = c.task_id
++      join members me on me.group_id = t.group_id and me.user_id = ${user.id}
++      left join members m on m.group_id = t.group_id and m.user_id = c.completed_by
++      join users u on u.id = c.completed_by
++      where c.occurrence_date between ${start} and ${end}
++      group by 1
++      order by done desc, name`;
++    return { start, end, people };
++  }
++
+   @Get('calendar')
+   async calendar(@CurrentUser() user: SessionUser, @Query({ schema: calendarQuery }) query: z.infer<typeof calendarQuery>) {
+     const { from, to } = query;
+diff --git a/backend/src/domain/review.ts b/backend/src/domain/review.ts
+new file mode 100644
+index 0000000..6a503e9
+--- /dev/null
++++ b/backend/src/domain/review.ts
+@@ -0,0 +1,9 @@
++import { addDays } from './schedule.js';
++
++// The weekly review: Monday to Sunday, how much each person got done.
++
++/** Monday and Sunday of the week that `today` is in. */
++export function reviewWeek(today: string): { start: string; end: string } {
++  const start = addDays(today, 1 - new Date(today).getUTCDay());
++  return { start, end: addDays(start, 6) };
++}

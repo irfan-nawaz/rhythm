@@ -1,0 +1,42 @@
+diff --git a/backend/src/api/fitness/fitness.controller.ts b/backend/src/api/fitness/fitness.controller.ts
+index e874f23..1c63c7b 100644
+--- a/backend/src/api/fitness/fitness.controller.ts
++++ b/backend/src/api/fitness/fitness.controller.ts
+@@ -1,4 +1,4 @@
+-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
++import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
+ import { z } from 'zod';
+ import { isUniqueViolation, type Sql } from '../../db.js';
+ import { DateTime } from 'luxon';
+@@ -61,6 +61,7 @@ const routineFields = {
+ };
+ const routineBody = z.object({ ...routineFields, exercises: plan.default([]), fromWorkoutId: z.uuid().optional() });
+ const routinePatch = z.object(routineFields).partial();
++const orderBody = z.object({ order: z.array(z.number().int().min(0)).min(1).max(MAX_PLAN_ITEMS) });
+ const searchQuery = z.object({ q: z.string().max(80).optional() });
+ const limitQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) });
+ 
+@@ -416,6 +417,23 @@ export class FitnessController {
+     return { routine: { id } };
+   }
+ 
++  /** The current places, in the order they should have: [1, 0, 2] swaps the first two. */
++  @Put('routines/:id/order')
++  async reorderRoutine(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: orderBody }) body: z.infer<typeof orderBody>) {
++    await this.requireRoutine(user.id, id);
++    await this.sql.begin(async (tx) => {
++      const rows = await tx<{ position: number; exerciseId: string }[]>`
++        select position, exercise_id from routine_exercises where routine_id = ${id} order by position for update`;
++      const same = rows.length === body.order.length && rows.every((r) => body.order.includes(r.position));
++      if (!same) throw badRequest('Send every place once');
++      for (const [to, from] of body.order.entries()) {
++        const { exerciseId } = rows.find((r) => r.position === from)!;
++        await tx`update routine_exercises set position = ${to} where routine_id = ${id} and exercise_id = ${exerciseId}`;
++      }
++    });
++    return { routine: { id } };
++  }
++
+   /** Workouts done from it stay, with their names. */
+   @Delete('routines/:id')
+   @HttpCode(204)

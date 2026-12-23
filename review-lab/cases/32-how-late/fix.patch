@@ -1,0 +1,17 @@
+diff --git a/backend/src/scheduler/due-tasks.ts b/backend/src/scheduler/due-tasks.ts
+index 516844c..9e39ff5 100644
+--- a/backend/src/scheduler/due-tasks.ts
++++ b/backend/src/scheduler/due-tasks.ts
+@@ -231,10 +231,11 @@ export async function checkEscalations(sql: Sql, batchSize: number, maxLatenessM
+     const now = Date.now();
+     for (const task of due) {
+       const at = task.nextEscalationAt;
++      const delay = task.escalateAfterMinutes * 60_000;
+       if ((now - at.getTime()) / 60_000 > maxLatenessMinutes) {
+         schedulerTasksChecked.inc({ outcome: 'escalation_stale' });
+       } else if (task.escalateUserId) {
+-        const { occurrence, done, progress, ago } = await inspect(tx, task, at);
++        const { occurrence, done, progress, ago } = await inspect(tx, task, new Date(at.getTime() - delay));
+         if (done) {
+           schedulerTasksChecked.inc({ outcome: 'escalation_done' });
+         } else {

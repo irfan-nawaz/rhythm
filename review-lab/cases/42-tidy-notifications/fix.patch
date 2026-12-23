@@ -1,0 +1,21 @@
+diff --git a/backend/src/scheduler/due-tasks.ts b/backend/src/scheduler/due-tasks.ts
+index 9a2c268..253dc41 100644
+--- a/backend/src/scheduler/due-tasks.ts
++++ b/backend/src/scheduler/due-tasks.ts
+@@ -268,10 +268,14 @@ export async function findStuckNotifications(sql: Sql): Promise<string[]> {
+   return rows.map((row) => row.id);
+ }
+ 
+-/** The page shows the latest 30, so a week is plenty. */
++/**
++ * The page shows the latest 30. They're kept for 90 days all the same: these
++ * rows are also what stops a once-a-month warning (over budget, old balances)
++ * from being sent again in the same month.
++ */
+ export async function deleteOldNotifications(sql: Sql): Promise<number> {
+   const rows = await sql`
+-    delete from notifications where status <> 'queued' and created_at < now() - interval '7 days' returning id`;
++    delete from notifications where status <> 'queued' and created_at < now() - interval '90 days' returning id`;
+   return rows.length;
+ }
+ 

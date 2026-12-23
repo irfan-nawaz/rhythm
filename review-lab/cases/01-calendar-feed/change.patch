@@ -1,0 +1,103 @@
+diff --git a/backend/migrations/0009_calendar_feed.sql b/backend/migrations/0009_calendar_feed.sql
+new file mode 100644
+index 0000000..f5653e1
+--- /dev/null
++++ b/backend/migrations/0009_calendar_feed.sql
+@@ -0,0 +1,4 @@
++-- A private link that calendar apps can follow. Only the SHA-256 of its secret
++-- is kept, as for sessions and invites. Null: no link.
++alter table users add column feed_token_hash text;
++create unique index users_feed_token_key on users (feed_token_hash) where feed_token_hash is not null;
+diff --git a/backend/src/api/app.module.ts b/backend/src/api/app.module.ts
+index 49e4c4c..cb86a44 100644
+--- a/backend/src/api/app.module.ts
++++ b/backend/src/api/app.module.ts
+@@ -16,6 +16,7 @@ import { NotificationsController } from './notifications/notifications.controlle
+ import { ReminderActionsController } from './notifications/reminder-actions.controller.js';
+ import { NutritionController } from './nutrition/nutrition.controller.js';
+ import { CalendarController } from './tasks/calendar.controller.js';
++import { FeedController } from './tasks/feed.controller.js';
+ import { TaskActionsService } from './tasks/task-actions.service.js';
+ import { TasksController } from './tasks/tasks.controller.js';
+ import { TasksService } from './tasks/tasks.service.js';
+@@ -33,6 +34,7 @@ import { WebhooksController } from './webhooks/webhooks.controller.js';
+     InvitesController,
+     TasksController,
+     CalendarController,
++    FeedController,
+     DashboardController,
+     FitnessController,
+     NutritionController,
+diff --git a/backend/src/api/tasks/feed.controller.ts b/backend/src/api/tasks/feed.controller.ts
+new file mode 100644
+index 0000000..462e89e
+--- /dev/null
++++ b/backend/src/api/tasks/feed.controller.ts
+@@ -0,0 +1,67 @@
++import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Res } from '@nestjs/common';
++import { RouteConfig } from '@nestjs/platform-fastify';
++import type { FastifyReply } from 'fastify';
++import { DateTime } from 'luxon';
++import { z } from 'zod';
++import { config } from '../../config.js';
++import type { Sql } from '../../db.js';
++import { addDays, dueAt, scheduledBetween, todayIn } from '../../domain/schedule.js';
++import { SQL } from '../../infra.module.js';
++import { hashToken, newToken } from '../../tokens.js';
++import { CurrentUser, Public, strictRateLimit } from '../common/auth.js';
++import { notFound } from '../common/errors.js';
++import type { SessionUser } from '../common/session.js';
++import { TasksService } from './tasks.service.js';
++
++const DAYS_AHEAD = 60;
++const tokenParam = z.string().regex(/^[\w-]{43}$/, 'Not a calendar link');
++
++/** iCalendar escapes these characters in text (RFC 5545, section 3.3.11). */
++const text = (value: string) => value.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
++const stamp = (at: DateTime) => at.toUTC().toFormat("yyyyLLdd'T'HHmmss'Z'");
++
++@Controller('api/calendar-feed')
++export class FeedController {
++  constructor(
++    @Inject(SQL) private readonly sql: Sql,
++    private readonly tasks: TasksService,
++  ) {}
++
++  /** The link is in the response once; only its hash is kept. A new one replaces the old. */
++  @Post()
++  async create(@CurrentUser() user: SessionUser) {
++    const token = newToken();
++    await this.sql`update users set feed_token_hash = ${hashToken(token)} where id = ${user.id}`;
++    return { url: `${config.APP_URL}/api/calendar-feed/${token}` };
++  }
++
++  @Delete()
++  @HttpCode(204)
++  async remove(@CurrentUser() user: SessionUser) {
++    await this.sql`update users set feed_token_hash = null where id = ${user.id}`;
++  }
++
++  /** Public because calendar apps can't sign in: the secret in the link stands for the person. */
++  @Public()
++  @Get(':secret')
++  @RouteConfig(strictRateLimit)
++  async feed(@Param('secret', { schema: tokenParam }) secret: string, @Res({ passthrough: true }) reply: FastifyReply) {
++    const [user] = await this.sql<SessionUser[]>`select id, email, name, timezone from users where feed_token_hash = ${hashToken(secret)}`;
++    if (!user) throw notFound('Calendar');
++    const from = todayIn(user.timezone);
++    const to = addDays(from, DAYS_AHEAD);
++    const tasks = await this.tasks.visibleTasks(user);
++    const last = await this.tasks.lastCompletions(tasks.filter((t) => t.scheduleType === 'after_done').map((t) => t.id));
++    const now = stamp(DateTime.utc());
++    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rhythm//EN', 'X-WR-CALNAME:Rhythm'];
++    for (const t of tasks) {
++      for (const date of scheduledBetween(t, from, to, last.get(t.id)?.date ?? null)) {
++        const due = dueAt(t, DateTime.fromISO(date, { zone: t.timezone }));
++        lines.push('BEGIN:VEVENT', `UID:${t.id}-${date}@rhythm`, `DTSTAMP:${now}`, `DTSTART:${stamp(due)}`, 'DURATION:PT15M', `SUMMARY:${text(t.title)}`, 'END:VEVENT');
++      }
++    }
++    lines.push('END:VCALENDAR');
++    void reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'private, no-store');
++    return `${lines.join('\r\n')}\r\n`;
++  }
++}

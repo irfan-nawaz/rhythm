@@ -1,0 +1,5 @@
+{
+  "title": "More tests for dates at the edges",
+  "bug": null,
+  "clean": "Tests only, and all of them pass on the code as it is."
+}

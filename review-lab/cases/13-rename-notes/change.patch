@@ -1,0 +1,82 @@
+diff --git a/backend/migrations/0009_task_instructions.sql b/backend/migrations/0009_task_instructions.sql
+new file mode 100644
+index 0000000..b7c7adc
+--- /dev/null
++++ b/backend/migrations/0009_task_instructions.sql
+@@ -0,0 +1,2 @@
++-- How to do a task. "Notes" will be what people write about it.
++alter table tasks rename column notes to instructions;
+diff --git a/backend/src/api/tasks/tasks.controller.ts b/backend/src/api/tasks/tasks.controller.ts
+index e90745a..91193c5 100644
+--- a/backend/src/api/tasks/tasks.controller.ts
++++ b/backend/src/api/tasks/tasks.controller.ts
+@@ -57,7 +57,7 @@ export class TasksController {
+   @Get('tasks')
+   async list(@CurrentUser() user: SessionUser, @Query({ schema: listQuery }) query: z.infer<typeof listQuery>) {
+     const tasks = await this.sql`
+-      select t.id, t.group_id, t.title, t.emoji, t.notes, t.schedule_type, t.days_of_week, t.due_time,
++      select t.id, t.group_id, t.title, t.emoji, t.instructions as notes, t.schedule_type, t.days_of_week, t.due_time,
+              t.times_per_week, t.start_date, t.interval_days, t.day_of_month, t.month_of_year,
+              t.grace_minutes, t.notify, t.remind_at_due, t.escalate_member_id, t.escalate_after_minutes,
+              t.auto_complete, t.amount, t.money_category, t.active, t.assignee_member_id, t.next_check_at,
+@@ -85,14 +85,14 @@ export class TasksController {
+   @Patch('tasks/:id')
+   async update(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: patchBody }) changes: z.infer<typeof patchBody>) {
+     const visible = await this.access.requireTask(user.id, id);
+-    const [current] = await this.sql`select * from tasks where id = ${id}`;
++    const [current] = await this.sql`select *, instructions as notes from tasks where id = ${id}`;
+     const merged = normalizeTask(taskFields.parse({ ...current, ...changes }), todayIn(visible.timezone));
+     const bill = billFields(merged);
+     await this.assertAssigneeInGroup(merged.assigneeMemberId, visible.groupId);
+     await this.assertEscalationTarget(merged.escalateMemberId, visible.groupId);
+     await this.sql`
+       update tasks set
+-        title = ${merged.title}, emoji = ${merged.emoji ?? null}, notes = ${merged.notes ?? null},
++        title = ${merged.title}, emoji = ${merged.emoji ?? null}, instructions = ${merged.notes ?? null},
+         assignee_member_id = ${merged.assigneeMemberId ?? null}, schedule_type = ${merged.scheduleType},
+         days_of_week = ${merged.daysOfWeek}::smallint[], due_time = ${merged.dueTime},
+         times_per_week = ${merged.timesPerWeek}, start_date = ${merged.startDate ?? null},
+@@ -106,7 +106,7 @@ export class TasksController {
+     // Next check, heads-up and escalation, from the new schedule (and, for
+     // after_done, from the last time it was done).
+     await recomputeTaskTimes(this.sql, id);
+-    const [task] = await this.sql`select * from tasks where id = ${id}`;
++    const [task] = await this.sql`select *, instructions as notes from tasks where id = ${id}`;
+     this.changed(visible.groupId, id);
+     return { task };
+   }
+diff --git a/backend/src/api/tasks/tasks.service.ts b/backend/src/api/tasks/tasks.service.ts
+index bca179e..51b9000 100644
+--- a/backend/src/api/tasks/tasks.service.ts
++++ b/backend/src/api/tasks/tasks.service.ts
+@@ -54,7 +54,7 @@ export class TasksService {
+    */
+   visibleTasks(user: SessionUser) {
+     return this.sql<TodayRow[]>`
+-      select t.id, t.group_id, t.title, t.emoji, t.notes, t.schedule_type, t.days_of_week, t.due_time,
++      select t.id, t.group_id, t.title, t.emoji, t.instructions as notes, t.schedule_type, t.days_of_week, t.due_time,
+              t.times_per_week, t.start_date, t.interval_days, t.day_of_month, t.month_of_year,
+              t.grace_minutes, t.notify, t.auto_complete, t.amount, t.created_at,
+              g.name as group_name, g.kind as group_kind, g.timezone,
+diff --git a/backend/src/domain/tasks.ts b/backend/src/domain/tasks.ts
+index e858519..0d8ff60 100644
+--- a/backend/src/domain/tasks.ts
++++ b/backend/src/domain/tasks.ts
+@@ -143,7 +143,7 @@ export interface TaskRow extends Schedule {
+ export async function createTask(db: Sql, groupId: string, timezone: string, createdBy: string, t: NormalizedTask): Promise<TaskRow> {
+   const bill = billFields(t);
+   const [row] = await db<TaskRow[]>`
+-    insert into tasks (group_id, assignee_member_id, title, emoji, notes, schedule_type, days_of_week,
++    insert into tasks (group_id, assignee_member_id, title, emoji, instructions, schedule_type, days_of_week,
+                        due_time, times_per_week, start_date, interval_days, day_of_month, month_of_year,
+                        grace_minutes, notify, remind_at_due, escalate_member_id, escalate_after_minutes,
+                        auto_complete, amount, money_category, active, next_check_at, next_nudge_at, next_escalation_at, created_by)
+@@ -153,7 +153,7 @@ export async function createTask(db: Sql, groupId: string, timezone: string, cre
+             ${t.graceMinutes}, ${t.notify}, ${t.remindAtDue}, ${t.escalateMemberId ?? null}, ${t.escalateAfterMinutes},
+             ${t.autoComplete ?? null}, ${bill.amount}, ${bill.moneyCategory}, ${t.active}, ${firstCheck(t, timezone)}, ${firstNudge(t, timezone)},
+             ${firstEscalation(t, timezone)}, ${createdBy})
+-    returning *`;
++    returning *, instructions as notes`;
+   return row;
+ }
+ 

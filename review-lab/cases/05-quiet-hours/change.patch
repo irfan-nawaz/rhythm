@@ -1,0 +1,104 @@
+diff --git a/backend/migrations/0009_quiet_hours.sql b/backend/migrations/0009_quiet_hours.sql
+new file mode 100644
+index 0000000..a61f452
+--- /dev/null
++++ b/backend/migrations/0009_quiet_hours.sql
+@@ -0,0 +1,4 @@
++-- No heads-ups between these local times. Null: no quiet hours.
++alter table users
++  add column quiet_from text check (quiet_from ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
++  add column quiet_to text check (quiet_to ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+diff --git a/backend/src/api/me/me.controller.ts b/backend/src/api/me/me.controller.ts
+index c33d7fe..5ea48bb 100644
+--- a/backend/src/api/me/me.controller.ts
++++ b/backend/src/api/me/me.controller.ts
+@@ -10,11 +10,15 @@ import { userCacheKey, type SessionUser } from '../common/session.js';
+ 
+ const target = z.number().int().min(0).max(20_000).nullable();
+ 
++const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, for example 22:00').nullable();
++
+ const profileBody = z.object({
+   name: z.string().trim().min(1).max(60).optional(),
+   timezone: z.string().max(64).optional(),
+   notifyPush: z.boolean().optional(),
+   notifyEmail: z.boolean().optional(),
++  quietFrom: time.optional(),
++  quietTo: time.optional(),
+   theme: z.enum(['system', 'light', 'dark', 'kids', 'large']).optional(),
+   locale: z.enum(['en', 'hi']).optional(),
+   kcalTarget: target.optional(),
+@@ -33,7 +37,7 @@ export class MeController {
+ 
+   private async profile(userId: string) {
+     const [profile] = await this.sql`
+-      select id, email, name, timezone, theme, locale, notify_push, notify_email,
++      select id, email, name, timezone, theme, locale, notify_push, notify_email, quiet_from, quiet_to,
+              kcal_target, protein_target_g, carbs_target_g, fat_target_g, created_at,
+              coalesce((select currency from money_settings where user_id = users.id), 'INR') as currency
+       from users where id = ${userId}`;
+diff --git a/backend/src/domain/reminders.ts b/backend/src/domain/reminders.ts
+index 024c10c..3294f5a 100644
+--- a/backend/src/domain/reminders.ts
++++ b/backend/src/domain/reminders.ts
+@@ -5,6 +5,12 @@
+ // week ('2026-W47'), and money warnings have keys of their own
+ // ('short:2026-11-20', 'budget:food:2026-11').
+ 
++/** Is a local time ('HH:MM') inside someone's quiet hours? */
++export function inQuietHours(time: string, from: string | null, to: string | null): boolean {
++  if (!from || !to) return false;
++  return time >= from && time < to;
++}
++
+ /** The local date a task reminder is about, or null when it's about a week. */
+ export function occurrenceDate(occurrenceKey: string): string | null {
+   return /^\d{4}-\d{2}-\d{2}/.exec(occurrenceKey)?.[0] ?? null;
+diff --git a/backend/src/worker/delivery.service.ts b/backend/src/worker/delivery.service.ts
+index 382c6d3..28fafc1 100644
+--- a/backend/src/worker/delivery.service.ts
++++ b/backend/src/worker/delivery.service.ts
+@@ -1,10 +1,11 @@
+ import { Inject, Injectable } from '@nestjs/common';
++import { DateTime } from 'luxon';
+ import { config } from '../config.js';
+ import type { Sql } from '../db.js';
+ import { SQL } from '../infra.module.js';
+ import { logger } from '../logger.js';
+ import { notificationDeliveries } from '../metrics.js';
+-import { occurrenceDate } from '../domain/reminders.js';
++import { inQuietHours, occurrenceDate } from '../domain/reminders.js';
+ import { publishToUsers } from '../events.js';
+ import { actionLinks, ntfyPayload, publish, type ActionLinks } from '../ntfy.js';
+ import { hashToken, newToken } from '../tokens.js';
+@@ -35,6 +36,9 @@ interface Pending {
+   email: string;
+   notifyPush: boolean;
+   notifyEmail: boolean;
++  timezone: string;
++  quietFrom: string | null;
++  quietTo: string | null;
+   /** The person's private ntfy topic, if they turned ntfy on. */
+   ntfyTopic: string | null;
+ }
+@@ -53,12 +57,19 @@ export class DeliveryService {
+   async deliver(notificationId: string): Promise<DeliveryResult> {
+     const [n] = await this.sql<Pending[]>`
+       select n.id, n.kind, n.task_id, n.occurrence_key, n.created_at, n.user_id, n.title, n.body, n.url, n.status,
+-             u.email, u.locale, u.notify_push, u.notify_email, u.ntfy_topic
++             u.email, u.locale, u.notify_push, u.notify_email, u.ntfy_topic, u.timezone, u.quiet_from, u.quiet_to
+       from notifications n join users u on u.id = n.user_id
+       where n.id = ${notificationId}`;
+     if (!n) return 'missing';
+     if (n.status !== 'queued') return 'already_processed';
+ 
++    const clock = DateTime.now().setZone(n.timezone).toFormat('HH:mm');
++    if (n.kind === 'task_due' && inQuietHours(clock, n.quietFrom, n.quietTo)) {
++      await this.sql`update notifications set status = 'skipped', sent_at = now() where id = ${n.id} and status = 'queued'`;
++      notificationDeliveries.inc({ channel: 'all', result: 'quiet' });
++      return 'skipped';
++    }
++
+     // Ticked off while the reminder waited (in the queue, or snoozed): a
+     // reminder now would be noise. Weekly quotas have no single date to check.
+     const date = n.taskId ? occurrenceDate(n.occurrenceKey) : null;

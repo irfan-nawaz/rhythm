@@ -1,17 +1,22 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { config } from '../config.js';
+import { config, isClaude } from '../config.js';
+import { logger } from '../logger.js';
+import { assistantModelCalls, assistantTokens } from '../metrics.js';
 
 // Talking to a language model. Everything else in the assistant works with the
 // Model interface below, so the private model on your own Ollama server and
-// Claude are interchangeable: ASSISTANT_MODEL picks one.
+// Claude are interchangeable: ASSISTANT_MODEL picks one, and
+// ASSISTANT_FALLBACK_MODEL can name another for when the first is down.
 
 /** How much the private model can hold at once. The same as for the review agent (deploy/gpu/setup.sh), or Ollama would load it again for each. */
 const MEMORY_TOKENS = 16_384;
 const ANSWER_TOKENS = 1200;
-/** Characters in a token, on the safe side: ordinary English has more, JSON and Hindi fewer. */
-const CHARS_PER_TOKEN = 3;
 /** One answer from the model, the first one after a pause included: loading takes a while. */
 const TIMEOUT_MS = 180_000;
+/** With another model standing by, there's no point in waiting that long. */
+const TIMEOUT_WITH_FALLBACK_MS = 90_000;
+/** How long a model that failed is left alone before it's asked again. */
+const REST_MS = 60_000;
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -45,7 +50,14 @@ export interface Ask {
   signal?: AbortSignal;
 }
 
-export type Answer = Extract<Turn, { role: 'assistant' }>;
+export type Answer = Extract<Turn, { role: 'assistant' }> & {
+  /** The model that wrote it. Not always the one that was asked: see withFallback. */
+  by?: string;
+  /** Why the other model didn't: "unreachable: ...". */
+  instead?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+};
 
 export interface Model {
   name: string;
@@ -54,6 +66,8 @@ export interface Model {
 
 /** The model couldn't answer. `message` is for the logs; `reason` picks the words the person sees. */
 export class ModelError extends Error {
+  /** Which model it was. */
+  model?: string;
   constructor(
     readonly reason: 'unreachable' | 'missing' | 'busy' | 'broken',
     message: string,
@@ -62,10 +76,62 @@ export class ModelError extends Error {
   }
 }
 
+type FailReason = ModelError['reason'];
+const RESULTS: (FailReason | 'ok')[] = ['ok', 'unreachable', 'missing', 'busy', 'broken'];
+
 export function createModel(): Model | null {
   if (!config.assistant) return null;
-  const { model, private: isPrivate, ollamaUrl } = config.assistant;
-  return isPrivate ? ollama(model, ollamaUrl) : claude(model, config.ANTHROPIC_API_KEY!);
+  const { model, fallback, ollamaUrl } = config.assistant;
+  const wait = fallback ? TIMEOUT_WITH_FALLBACK_MS : TIMEOUT_MS;
+  const create = (name: string) => measured(isClaude(name) ? claude(name, config.ANTHROPIC_API_KEY!, { wait }) : ollama(name, ollamaUrl, wait));
+  return fallback ? withFallback(create(model), create(fallback)) : create(model);
+}
+
+/** Counts what a model is asked, what it costs in tokens, and how often it fails. */
+function measured(model: Model): Model {
+  // Every result starts at zero, or Prometheus would miss the first failure.
+  for (const result of RESULTS) assistantModelCalls.inc({ model: model.name, result }, 0);
+  return {
+    name: model.name,
+    async ask(question) {
+      try {
+        const answer = await model.ask(question);
+        assistantModelCalls.inc({ model: model.name, result: 'ok' });
+        assistantTokens.inc({ model: model.name, direction: 'in' }, answer.tokensIn ?? 0);
+        assistantTokens.inc({ model: model.name, direction: 'out' }, answer.tokensOut ?? 0);
+        return { ...answer, by: model.name };
+      } catch (err) {
+        if (err instanceof ModelError) {
+          err.model = model.name;
+          assistantModelCalls.inc({ model: model.name, result: err.reason });
+        }
+        throw err;
+      }
+    },
+  };
+}
+
+/**
+ * A second model for when the first can't answer. The one that failed gets a
+ * minute's rest, so that not every question has to find out again that it's
+ * down. Each worker remembers that for itself; nothing breaks when it forgets.
+ */
+export function withFallback(first: Model, second: Model): Model {
+  let restsUntil = 0;
+  return {
+    name: first.name,
+    async ask(question) {
+      const [asked, other] = Date.now() < restsUntil ? [second, first] : [first, second];
+      try {
+        return await asked.ask(question);
+      } catch (err) {
+        if (!(err instanceof ModelError)) throw err;
+        if (asked === first) restsUntil = Date.now() + REST_MS;
+        logger.warn({ model: asked.name, reason: err.reason, err: err.message, instead: other.name }, 'the model could not answer, asking the other one');
+        return { ...(await other.ask(question)), instead: `${asked.name} was ${err.reason}: ${err.message}` };
+      }
+    },
+  };
 }
 
 // ------------------------------------------------------------------ the private model
@@ -77,7 +143,7 @@ interface OllamaMessage {
   tool_calls?: { function: { name: string; arguments: Record<string, unknown> } }[];
 }
 
-export function ollama(model: string, url: string): Model {
+export function ollama(model: string, url: string, wait = TIMEOUT_MS): Model {
   return {
     name: model,
     async ask({ system, turns, tools, answerNow, form, signal }) {
@@ -94,7 +160,7 @@ export function ollama(model: string, url: string): Model {
         }
       }
       let status = 0;
-      let body: { message?: OllamaMessage; error?: string } = {};
+      let body: { message?: OllamaMessage; error?: string; prompt_eval_count?: number; eval_count?: number } = {};
       try {
         const res = await fetch(new URL('/api/chat', url), {
           method: 'POST',
@@ -112,7 +178,7 @@ export function ollama(model: string, url: string): Model {
             shift: false,
             options: { num_ctx: MEMORY_TOKENS, num_predict: ANSWER_TOKENS, temperature: 0.1, seed: 1 },
           }),
-          signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])]),
+          signal: AbortSignal.any([AbortSignal.timeout(wait), ...(signal ? [signal] : [])]),
         });
         status = res.status;
         body = (await res.json()) as typeof body;
@@ -125,7 +191,7 @@ export function ollama(model: string, url: string): Model {
       if (status === 503 || status === 429) throw new ModelError('busy', `Ollama is busy (${status}): ${body.error ?? ''}`);
       if (status !== 200 || !body.message) throw new ModelError('broken', `Ollama answered ${status}: ${body.error ?? 'nothing useful'}`);
       const calls = (body.message.tool_calls ?? []).map((c, i) => ({ id: `call_${turns.length}_${i}`, name: String(c.function?.name ?? ''), input: asObject(c.function?.arguments) }));
-      return { role: 'assistant', text: (body.message.content ?? '').trim(), calls };
+      return { role: 'assistant', text: (body.message.content ?? '').trim(), calls, tokensIn: body.prompt_eval_count, tokensOut: body.eval_count };
     },
   };
 }
@@ -147,11 +213,24 @@ const asObject = (value: unknown): Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 };
 
+/**
+ * The tokens in a text, on the safe side. Measured with Qwen's own tokenizer:
+ * English takes one for every four letters, digits one each, and Hindi one for
+ * every single character. Telugu takes even more.
+ */
+export function tokensOf(text: string): number {
+  const count = (pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  const letters = count(/[a-z\s]/gi);
+  const digits = count(/\d/g);
+  const foreign = count(/[^\x00-\x7F]/g);
+  return Math.ceil(letters / 3.5 + digits + foreign * 1.5 + (text.length - letters - digits - foreign) * 0.6);
+}
+
 /** Makes a long conversation fit: what the tools answered longest ago goes first. */
 export function makeRoom(system: string, turns: Turn[], tools: ToolSpec[] = []): Turn[] {
-  const room = (MEMORY_TOKENS - ANSWER_TOKENS - 300) * CHARS_PER_TOKEN - system.length - JSON.stringify(tools).length;
+  const room = MEMORY_TOKENS - ANSWER_TOKENS - 300 - tokensOf(system) - tokensOf(JSON.stringify(tools));
   const kept = [...turns];
-  const size = () => kept.reduce((sum, t) => sum + t.text.length + (t.role === 'assistant' ? JSON.stringify(t.calls).length : 0) + 20, 0);
+  const size = () => kept.reduce((sum, t) => sum + tokensOf(t.text) + (t.role === 'assistant' && t.calls.length > 0 ? tokensOf(JSON.stringify(t.calls)) : 0) + 8, 0);
   for (const [i, turn] of kept.entries()) {
     if (size() <= room) break;
     if (turn.role === 'result') kept[i] = { ...turn, text: '(Left out to make room. Look it up again if you need it.)' };
@@ -161,13 +240,13 @@ export function makeRoom(system: string, turns: Turn[], tools: ToolSpec[] = []):
 
 // ------------------------------------------------------------------ Claude
 
-export function claude(model: string, apiKey: string, baseURL?: string): Model {
+export function claude(model: string, apiKey: string, { baseURL, wait = TIMEOUT_MS }: { baseURL?: string; wait?: number } = {}): Model {
   let client: Anthropic | undefined;
   return {
     name: model,
     async ask({ system, turns, tools, answerNow, form, signal }) {
       const sdk = await import('@anthropic-ai/sdk');
-      client ??= new sdk.default({ apiKey, baseURL, timeout: TIMEOUT_MS, maxRetries: 2 });
+      client ??= new sdk.default({ apiKey, baseURL, timeout: wait, maxRetries: 2 });
       const messages: Anthropic.MessageParam[] = [];
       for (const turn of turns) {
         if (turn.role === 'person') messages.push({ role: 'user', content: turn.text });
@@ -210,9 +289,13 @@ export function claude(model: string, apiKey: string, baseURL?: string): Model {
         if (err instanceof sdk.APIConnectionError) throw new ModelError('unreachable', describe(err));
         throw new ModelError((err as { status?: number }).status === 529 ? 'busy' : 'broken', (err as Error).message);
       }
-      if (answer.stop_reason === 'refusal') return { role: 'assistant', text: '', calls: [] };
+      const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens: tokensOut } = answer.usage;
+      const tokensIn = input_tokens + (cache_read_input_tokens ?? 0) + (cache_creation_input_tokens ?? 0);
+      if (answer.stop_reason === 'refusal') return { role: 'assistant', text: '', calls: [], tokensIn, tokensOut };
       return {
         role: 'assistant',
+        tokensIn,
+        tokensOut,
         text: answer.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim(),
         calls: answer.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, input: asObject(b.input) }] : [])),
         raw: answer.content,

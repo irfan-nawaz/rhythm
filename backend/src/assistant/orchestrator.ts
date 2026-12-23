@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { HttpException } from '@nestjs/common';
 import { InvalidInputError } from '../domain/errors.js';
-import { claimsAChange, cleanText, isHindi, unsupportedNumbers } from './checks.js';
-import type { JsonSchema, Model, ToolCall, ToolSpec, Turn } from './model.js';
+import { assistantSentBack } from '../metrics.js';
+import { claimsAChange, cleanText, isHindi, pointsToACard, unsupportedNumbers } from './checks.js';
+import { ModelError, type Answer, type Ask, type JsonSchema, type Model, type ToolCall, type ToolSpec, type Turn } from './model.js';
 import { COORDINATOR_FORM, coordinatorPrompt, specialistPrompt, type Helper, type Situation } from './specialists.js';
 import { toolsOf } from './tools/index.js';
 import { ToolError, type Card, type SpecialistName, type Tool, type ToolContext } from './tools/tool.js';
@@ -34,6 +36,21 @@ export interface Step {
   ok: boolean;
 }
 
+/** One time the model was asked: what it took, what came back and what became of it. Kept as long as the answer (chats.ts). */
+export interface Call {
+  helper: 'coordinator' | Helper;
+  model: string;
+  tokensIn: number | null;
+  tokensOut: number | null;
+  ms: number;
+  /** What it wrote, before any check. */
+  said: string;
+  /** The tools it wanted, and what they returned. */
+  tools: { name: string; input: object; result: string }[];
+  /** Why the answer was refused, why there was none, or why another model gave it. */
+  problem: string | null;
+}
+
 export interface NewDraft {
   tool: string;
   payload: object;
@@ -58,7 +75,34 @@ export interface Question {
   situation: Situation;
   /** Called after every look-up, so the person can see what's going on. Throws to stop. */
   onStep(steps: Step[]): Promise<void>;
+  /** Filled in along the way, so that it's there too when something fails. */
+  calls: Call[];
   signal?: AbortSignal;
+}
+
+/** Enough of what a tool returned to see what the model saw. */
+const KEPT_RESULT_CHARS = 1500;
+
+/** Asks the model, and writes down how that went. */
+async function ask(q: Question, helper: Call['helper'], what: Omit<Ask, 'signal'>): Promise<{ answer: Answer; call: Call }> {
+  const call: Call = { helper, model: q.model.name, tokensIn: null, tokensOut: null, ms: 0, said: '', tools: [], problem: null };
+  q.calls.push(call);
+  const started = performance.now();
+  try {
+    const answer = await q.model.ask({ ...what, signal: q.signal });
+    call.model = answer.by ?? q.model.name;
+    call.tokensIn = answer.tokensIn ?? null;
+    call.tokensOut = answer.tokensOut ?? null;
+    call.said = answer.text;
+    call.problem = answer.instead ?? null;
+    return { answer, call };
+  } catch (err) {
+    if (err instanceof ModelError) call.model = err.model ?? call.model;
+    call.problem = err instanceof ModelError ? `${err.reason}: ${err.message}` : 'broken off';
+    throw err;
+  } finally {
+    call.ms = Math.round(performance.now() - started);
+  }
 }
 
 export async function answerQuestion(question: Question): Promise<Outcome> {
@@ -82,19 +126,20 @@ export async function answerQuestion(question: Question): Promise<Outcome> {
 
 const partsShape = z.object({ parts: z.array(z.object({ helper: z.enum(['tasks', 'fitness', 'support', 'other']), request: z.string() })) });
 
-async function coordinate({ model, text, history, lastSpecialist, signal }: Question): Promise<{ helper: Helper; request: string }[]> {
+async function coordinate(q: Question): Promise<{ helper: Helper; request: string }[]> {
+  const { text, history, lastSpecialist } = q;
   const before = history.slice(-2).map((m) => `${m.role === 'person' ? 'They wrote' : 'The answer was'}: ${clip(m.text, 200)}`);
-  const answer = await model.ask({
+  const { answer, call } = await ask(q, 'coordinator', {
     system: coordinatorPrompt(lastSpecialist),
     turns: [{ role: 'person', text: [...before, `Now they write: ${text}`].join('\n') }],
     form: COORDINATOR_FORM,
-    signal,
   });
   let parts: { helper: Helper; request: string }[] = [];
   try {
     parts = partsShape.parse(JSON.parse(answer.text)).parts;
   } catch {
     // Not the form. The words of the question decide instead.
+    call.problem = 'not the form';
   }
   // One helper gets one part, and the person's own words when it's the only one.
   const merged = new Map<Helper, string[]>();
@@ -152,13 +197,16 @@ async function askSpecialist(q: Question, helper: Helper, request: string, steps
 
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const last = step === MAX_STEPS - 1;
-    const answer = await q.model.ask({ system, turns, tools: tools.length > 0 ? tools.map(toolSpec) : undefined, answerNow: last, signal: q.signal });
+    const { answer, call } = await ask(q, helper, { system, turns, tools: tools.length > 0 ? tools.map(toolSpec) : undefined, answerNow: last });
 
     if (answer.calls.length === 0 || last) {
       const text = cleanText(answer.text);
-      const problem = whatsWrong(text, { drafts, sources: [...heard, ...drafts.map((d) => JSON.stringify(d.card)), q.text, ...q.history.map((m) => m.text), q.situation.now, q.situation.people, ...q.situation.cards] });
+      const problem = whatsWrong(text, { drafts, waiting: q.situation.waiting, sources: [...heard, ...drafts.map((d) => JSON.stringify(d.card)), q.text, ...q.history.map((m) => m.text), q.situation.now, q.situation.people, ...q.situation.cards] });
       if (!problem) return { text, drafts };
-      if (!last && !told.has(problem.kind)) {
+      const again = !last && !told.has(problem.kind);
+      call.problem = problem.message;
+      assistantSentBack.inc({ problem: problem.kind, next: again ? 'asked_again' : 'left_out' });
+      if (again) {
         // Say what's wrong, once. Most of the time the second answer is right.
         told.add(problem.kind);
         turns.push(answer, { role: 'person', text: problem.message });
@@ -171,29 +219,36 @@ async function askSpecialist(q: Question, helper: Helper, request: string, steps
     }
 
     turns.push(answer);
-    for (const call of answer.calls.slice(0, 4)) {
-      const same = JSON.stringify([call.name, call.input]);
+    for (const wanted of answer.calls.slice(0, 4)) {
+      const reply = (text: string) => {
+        turns.push({ role: 'result', call: wanted, text });
+        call.tools.push({ name: wanted.name, input: wanted.input, result: clip(text, KEPT_RESULT_CHARS) });
+      };
+      const same = JSON.stringify([wanted.name, wanted.input]);
       if (seen.has(same)) {
-        turns.push({ role: 'result', call, text: 'You already did exactly this, and the answer is above. Now answer them.' });
+        reply('You already did exactly this, and the answer is above. Now answer them.');
         continue;
       }
       seen.add(same);
-      const result = await useTool(q.ctx, tools, call);
-      steps.push({ specialist: helper, tool: call.name, ok: result.kind !== 'error' });
+      const result = await useTool(q.ctx, tools, wanted);
+      steps.push({ specialist: helper, tool: wanted.name, ok: result.kind !== 'error' });
       await q.onStep(steps);
       if (result.kind === 'draft') {
         const same = drafts.findIndex((d) => d.about === result.draft.about && d.tool === result.draft.tool);
         if (same === -1) drafts.push(result.draft);
         else drafts[same] = result.draft;
-        turns.push({ role: 'result', call, text: `Ready, but not done: ${cardWords(result.draft.card)}. They see it as a card with a button. If they asked for something else too, do that now. Otherwise say in one short sentence that it's ready to check.` });
+        reply(`Ready, but not done: ${cardWords(result.draft.card)}. They see it as a card with a button. If they asked for something else too, do that now. Otherwise say in one short sentence that it's ready to check.`);
       } else if (result.kind === 'question') {
         // The tool knows what's missing, so it asks. In another language the model puts it into words.
-        if (!isHindi(q.text) && /^[\x20-\x7E\s’‘“”–]*$/.test(q.text)) return { text: result.text, drafts };
-        turns.push({ role: 'result', call, text: `Not prepared yet. Ask them this, in their language: ${result.text}` });
+        if (!isHindi(q.text) && /^[\x20-\x7E\s’‘“”–]*$/.test(q.text)) {
+          reply(result.text);
+          return { text: result.text, drafts };
+        }
+        reply(`Not prepared yet. Ask them this, in their language: ${result.text}`);
       } else {
         if (result.kind === 'found') found.push(result.text);
         heard.push(result.text);
-        turns.push({ role: 'result', call, text: result.text });
+        reply(allOf(result));
       }
     }
   }
@@ -205,7 +260,7 @@ interface Problem {
   message: string;
 }
 
-function whatsWrong(text: string, { drafts, sources }: { drafts: NewDraft[]; sources: string[] }): Problem | null {
+function whatsWrong(text: string, { drafts, waiting, sources }: { drafts: NewDraft[]; waiting: boolean; sources: string[] }): Problem | null {
   if (!text) return { kind: 'empty', message: 'Now answer in one to three short sentences.' };
   if (claimsAChange(text)) {
     return {
@@ -215,6 +270,9 @@ function whatsWrong(text: string, { drafts, sources }: { drafts: NewDraft[]; sou
           ? "That says it's done, but it isn't: they still have to tap the button on the card. Say it again without claiming it's done."
           : "Nothing was changed: you didn't use a tool. If they asked for a change, prepare it with a tool now. If not, answer again without saying that something was done.",
     };
+  }
+  if (drafts.length === 0 && !waiting && pointsToACard(text)) {
+    return { kind: 'claim', message: "There is no card: nothing was prepared. Prepare it with a tool now, or ask for what's missing." };
   }
   const wrong = unsupportedNumbers(text, sources);
   if (wrong.length > 0) {
@@ -228,11 +286,14 @@ export const cardWords = (card: Card) => `${card.title}: ${card.lines.map((l) =>
 // ------------------------------------------------------------------ using a tool
 
 export type ToolResult =
-  | { kind: 'found'; text: string }
+  | { kind: 'found'; text: string; hint?: string }
   | { kind: 'draft'; draft: NewDraft }
   | { kind: 'question'; text: string }
   /** What went wrong, in words the model can act on. */
   | { kind: 'error'; text: string };
+
+/** All of it, for a model. */
+export const allOf = (result: { text: string; hint?: string }) => (result.hint ? `${result.text}\n\n${result.hint}` : result.text);
 
 /** Runs one tool. Whatever goes wrong comes back as text, so the model can try something else. */
 export async function useTool(ctx: ToolContext, tools: Tool[], call: Pick<ToolCall, 'name' | 'input'>): Promise<ToolResult> {
@@ -243,7 +304,10 @@ export async function useTool(ctx: ToolContext, tools: Tool[], call: Pick<ToolCa
     return { kind: 'error', text: `That input doesn't fit ${tool.name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}.` };
   }
   try {
-    if (tool.kind === 'look_up') return { kind: 'found', text: clip(await tool.run(ctx, parsed.data), RESULT_CHARS) };
+    if (tool.kind === 'look_up') {
+      const found = await tool.run(ctx, parsed.data);
+      return typeof found === 'string' ? { kind: 'found', text: clip(found, RESULT_CHARS) } : { kind: 'found', ...found };
+    }
     const prepared = await tool.prepare(ctx, parsed.data);
     if ('question' in prepared) return { kind: 'question', text: prepared.question };
     return { kind: 'draft', draft: { tool: tool.name, ...prepared } };
@@ -276,6 +340,22 @@ function simplify(value: unknown): JsonSchema {
 }
 
 export const toolSpec = (tool: Tool): ToolSpec => ({ name: tool.name, description: tool.description, input: jsonSchema(tool) });
+
+let version: string | undefined;
+
+/**
+ * A short name for the instructions and the tools: it changes when any word of
+ * them does. Saved with every answer, so that a wrong one, or a better test
+ * result, can be traced to what caused it.
+ */
+export function instructionsVersion(): string {
+  if (!version) {
+    const someone: Situation = { name: '', now: '', people: '', cards: [''], waiting: false };
+    const told = (['tasks', 'fitness', 'support', 'other'] as const).map((h) => [specialistPrompt(h, someone), h === 'other' ? [] : toolsOf(h).map(toolSpec)]);
+    version = createHash('sha256').update(JSON.stringify([coordinatorPrompt('tasks'), COORDINATOR_FORM, told])).digest('hex').slice(0, 8);
+  }
+  return version;
+}
 
 /**
  * Small models get the meaning right more often than the form: "3" for 3,

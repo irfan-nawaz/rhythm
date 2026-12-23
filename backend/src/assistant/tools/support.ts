@@ -3,13 +3,13 @@ import { z } from 'zod';
 import type { ProfileChanges } from '../../api/me/profile.service.js';
 import { config } from '../../config.js';
 import { dueAt, hasDeadlineOn, isValidTimezone, type Schedule } from '../../domain/schedule.js';
+import { helpPages } from '../../scripts/catalog/help.js';
+import { searchHelp as findPages } from '../help.js';
 import { dayWord, plain, scheduleWords } from '../words.js';
 import { change, lookUp, ToolError, type Card, type Tool, type ToolContext } from './tool.js';
 
 // What the Support specialist can look up and prepare: Rhythm's help, why a
 // reminder did or didn't arrive, a test notification, and the settings.
-
-const MAX_PAGES = 3;
 
 const searchHelp = lookUp({
   name: 'search_help',
@@ -17,17 +17,14 @@ const searchHelp = lookUp({
   title: 'Search the help',
   description: "Searches Rhythm's help pages. Use it for every question about how something works or where to find it.",
   input: z.object({ words: z.string().describe('The words that matter, like invite family or dark theme') }),
-  async run({ db }, { words }) {
-    // Any of the words may match; the best pages come first. (Postgres's own
-    // query language needs plain words, so everything else is dropped.)
-    const terms = [...new Set(plain(words).split(' ').filter((w) => w.length > 1))].slice(0, 12);
-    if (terms.length === 0) throw new ToolError('Give a few words to search for.');
-    const query = terms.map((t) => `${t}:*`).join(' | ');
-    const pages = await db<{ title: string; body: string }[]>`
-      select title, body from help_pages, to_tsquery('english', ${query}) q
-      where search @@ q order by ts_rank_cd(search, q, 1) desc limit ${MAX_PAGES}`;
-    if (pages.length === 0) return 'No help page matches. Try other words, or say that the help has nothing about it.';
-    return pages.map((p) => `# ${p.title}\n${p.body}`).join('\n\n');
+  async run(_, { words }) {
+    if (!words.trim()) throw new ToolError('Give a few words to search for.');
+    const pages = findPages(words);
+    // The search goes by words. Whoever reads this knows what they mean, so with
+    // the other titles in sight a miss is put right with one more search.
+    const others = helpPages.filter((p) => !pages.includes(p)).map((p) => `- ${p.title}`).join('\n');
+    if (pages.length === 0) throw new ToolError(`No page has these words. Search again with the title of the page that fits:\n${others}\nIf none of them fits, say that the help has nothing about it.`);
+    return { text: pages.map((p) => `# ${p.title}\n${p.body}`).join('\n\n'), hint: `If that doesn't answer it, search with the title of another page:\n${others}` };
   },
 });
 

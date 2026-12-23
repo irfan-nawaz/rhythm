@@ -11,12 +11,10 @@ import { neededForWeek, weekRange } from '../domain/kitchen-data.js';
 import { createTask, normalizeTask, recomputeTaskTimes, taskFields } from '../domain/tasks.js';
 import { exercises } from './catalog/exercises.js';
 import { foods } from './catalog/foods.js';
-import { helpPages } from './catalog/help.js';
 
-// Loads the exercise and food catalogs, and the help pages the assistant reads.
-// Safe to run on every deploy: rows are upserted by name. With --demo it also
-// creates a demo account with data, and with --lab a fresh copy of that family
-// for the assistant's test (assistant-lab/).
+// Loads the exercise and food catalogs. Safe to run on every deploy: rows are
+// upserted by name. With --demo it also creates a demo account with data, and
+// with --lab a fresh copy of that family for the assistant's test (assistant-lab/).
 
 const log = logger.child({ service: 'seed' });
 export const DEMO_EMAIL = 'demo@rhythm.local';
@@ -44,12 +42,7 @@ async function seedCatalog(): Promise<void> {
     do update set kcal = excluded.kcal, protein_g = excluded.protein_g, carbs_g = excluded.carbs_g,
                   fat_g = excluded.fat_g, fiber_g = excluded.fiber_g, serving_g = excluded.serving_g,
                   serving_label = excluded.serving_label`;
-  await sql`
-    insert into help_pages ${sql(helpPages, 'slug', 'title', 'body')}
-    on conflict (slug) do update set title = excluded.title, body = excluded.body`;
-  // A page that's gone from the list must not be told to anyone any more.
-  await sql`delete from help_pages where slug not in ${sql(helpPages.map((page) => page.slug))}`;
-  log.info({ exercises: exercises.length, foods: foods.length, help: helpPages.length }, 'catalog seeded');
+  log.info({ exercises: exercises.length, foods: foods.length }, 'catalog seeded');
   await dropCatalogCache();
 }
 

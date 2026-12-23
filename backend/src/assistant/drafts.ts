@@ -14,7 +14,7 @@ import { SQL } from '../infra.module.js';
 import { logger } from '../logger.js';
 import { assistantDrafts } from '../metrics.js';
 import type { NewDraft } from './orchestrator.js';
-import { findTool } from './tools/index.js';
+import { findTool, tools } from './tools/index.js';
 import type { Card } from './tools/tool.js';
 
 // The gate between what a model wants and what happens. A tool only leaves a
@@ -96,7 +96,10 @@ export class DraftsService {
     private readonly fitnessActions: FitnessActionsService,
     private readonly profile: ProfileService,
     private readonly testNotification: TestNotificationService,
-  ) {}
+  ) {
+    // Counted from 0, or Prometheus would miss the first one after every restart.
+    for (const { name } of tools.filter((t) => t.kind === 'change')) for (const outcome of ['approved', 'declined', 'failed']) assistantDrafts.inc({ tool: name, outcome }, 0);
+  }
 
   private async get(user: SessionUser, id: string): Promise<Draft> {
     const [draft] = await this.sql<Draft[]>`select ${columns(this.sql)} from assistant_drafts where id = ${id} and user_id = ${user.id}`;

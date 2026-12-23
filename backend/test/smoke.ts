@@ -54,7 +54,7 @@ const model = createServer((req, res) => {
       : messages.at(-1)!.role === 'tool'
         ? { content: "It's ready to check." }
         : { content: '', tool_calls: [{ function: { name: 'new_task', arguments: { title: 'Feed the cat', repeat: 'daily', time: '8 am' } } }] };
-    res.setHeader('content-type', 'application/json').end(JSON.stringify({ message: { role: 'assistant', ...message } }));
+    res.setHeader('content-type', 'application/json').end(JSON.stringify({ message: { role: 'assistant', ...message }, prompt_eval_count: 900, eval_count: 20 }));
   });
 });
 
@@ -154,9 +154,36 @@ test('the assistant prepares a task, and only a tap adds it', async () => {
   assert.deepEqual([answer.drafts.length, answer.drafts[0].card.lines[1].value], [1, 'Every day by 08:00']);
   assert.ok(!(await titles()).includes('Feed the cat'));
 
+  // Somebody else can't see it, tap it or report it. For them it doesn't exist.
+  const mine = cookie;
+  await call('POST', '/api/auth/register', { name: 'Somebody else', email: `smoke-else-${Date.now()}@example.com`, password: 'only-for-this-test', timezone: 'Asia/Kolkata' });
+  assert.equal((await call('GET', '/api/assistant')).chat, null);
+  for (const [method, path] of [
+    ['POST', `drafts/${answer.drafts[0].id}/approve`],
+    ['POST', `drafts/${answer.drafts[0].id}/decline`],
+    ['POST', `answers/${answer.id}/report`],
+    ['GET', `answers/${answer.id}/trace`],
+  ]) {
+    const res = await fetch(`${API}/api/assistant/${path}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
+    assert.equal(res.status, 404, `${method} ${path}`);
+  }
+  cookie = mine;
+
   const { draft } = await call('POST', `/api/assistant/drafts/${answer.drafts[0].id}/approve`, {});
   assert.equal(draft.status, 'approved');
   assert.ok((await titles()).includes('Feed the cat'));
+
+  // Every call to the model is written down, and a wrong answer can be reported.
+  const { instructions, calls } = await call('GET', `/api/assistant/answers/${answer.id}/trace`);
+  assert.match(instructions, /^[0-9a-f]{8}$/);
+  assert.deepEqual(calls.map((c: { helper: string; tokensIn: number; tools: { name: string }[] }) => [c.helper, c.tokensIn, c.tools.map((t) => t.name).join()]), [
+    ['coordinator', 900, ''],
+    ['tasks', 900, 'new_task'],
+    ['tasks', 900, ''],
+  ]);
+  const reported = await fetch(`${API}/api/assistant/answers/${answer.id}/report`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{"comment":"It is a dog"}' });
+  assert.equal(reported.status, 204);
+  assert.match(run('assistant-reports'), /Asked: +Remind me to feed the cat[^]*They say: It is a dog[^]*used: +new_task/);
 });
 
 test('another app signs in, prepares a change, and is disconnected', async () => {

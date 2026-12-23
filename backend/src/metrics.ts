@@ -86,9 +86,36 @@ export const schedulerMoneyChecks = new client.Counter({
 
 export const assistantAnswers = new client.Histogram({
   name: 'assistant_answer_duration_seconds',
-  help: 'Time to answer a question to Ask Rhythm, by result (done, stopped, or why it failed)',
+  help: 'Time from a question to Ask Rhythm until its answer, waiting in line included, by result (done, stopped, or why it failed)',
   labelNames: ['result'] as const,
   buckets: [1, 2, 5, 10, 20, 30, 60, 120, 240],
+  registers: [registry],
+});
+
+export const assistantModelCalls = new client.Counter({
+  name: 'assistant_model_calls_total',
+  help: 'Times a language model was asked, by model and result (ok, or why it failed)',
+  labelNames: ['model', 'result'] as const,
+  registers: [registry],
+});
+
+export const assistantTokens = new client.Counter({
+  name: 'assistant_tokens_total',
+  help: 'Tokens sent to (in) and written by (out) each language model',
+  labelNames: ['model', 'direction'] as const,
+  registers: [registry],
+});
+
+export const assistantSentBack = new client.Counter({
+  name: 'assistant_sent_back_total',
+  help: 'Answers a check refused, by what was wrong (numbers, claim, empty) and what happened next (asked_again, left_out)',
+  labelNames: ['problem', 'next'] as const,
+  registers: [registry],
+});
+
+export const assistantReports = new client.Counter({
+  name: 'assistant_reports_total',
+  help: 'Answers people reported as wrong',
   registers: [registry],
 });
 

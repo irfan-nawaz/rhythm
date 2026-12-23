@@ -2,6 +2,7 @@ import type { Sql } from '../db.js';
 import { draftsOfMessages, type Draft } from './drafts.js';
 import type { Step } from './orchestrator.js';
 import type { Helper } from './specialists.js';
+import { REPORT_DAYS } from './traces.js';
 
 // Chats and messages in the database. Only the person themself can read theirs.
 
@@ -22,6 +23,12 @@ export interface Message {
   specialists: Helper[];
   steps: Step[];
   error: FailReason | null;
+  /** The model that wrote it. Null for a plain "Okay, nothing changed", which needs none. */
+  model: string | null;
+  /** The second model answered, because the first one was down. */
+  fallback: boolean;
+  /** They told whoever runs the server that it's wrong. */
+  reported: boolean;
   createdAt: Date;
 }
 
@@ -38,7 +45,9 @@ export async function currentChat(db: Sql, userId: string): Promise<{ id: string
 /** Newest last. `before`: only what came before this message. */
 export async function messagesOf(db: Sql, userId: string, chatId: string, before?: string): Promise<Message[]> {
   const rows = await db<Message[]>`
-    select id, role, text, status, specialists, steps, error, created_at from assistant_messages
+    select id, role, text, status, specialists, steps, error, model, fallback, created_at,
+           exists (select 1 from assistant_reports r where r.message_id = assistant_messages.id) as reported
+    from assistant_messages
     where chat_id = ${chatId} and user_id = ${userId}
       ${before ? db`and position < (select position from assistant_messages where id = ${before})` : db``}
     order by position desc limit ${MAX_MESSAGES}`;
@@ -103,11 +112,12 @@ export async function sweepAnswers(db: Sql): Promise<{ requeue: string[]; gaveUp
   return { requeue: waiting.map((m) => m.id), gaveUp: gaveUp.map((m) => m.userId) };
 }
 
-/** Deletes chats nobody wrote in for a month, drafts from other apps as old as that, and old counts. Run by the scheduler. */
+/** Deletes chats nobody wrote in for a month, drafts from other apps as old as that, old counts and old reports. Run by the scheduler. */
 export async function deleteOldChats(db: Sql): Promise<number> {
   const age = `${CHAT_DAYS} days`;
   const chats = await db`delete from assistant_chats where updated_at < now() - ${age}::interval returning id`;
   await db`delete from assistant_drafts where message_id is null and created_at < now() - ${age}::interval`;
   await db`delete from assistant_usage where day < current_date - 7`;
+  await db`delete from assistant_reports where created_at < now() - ${`${REPORT_DAYS} days`}::interval`;
   return chats.length;
 }

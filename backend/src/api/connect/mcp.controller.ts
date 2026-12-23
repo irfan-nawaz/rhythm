@@ -5,7 +5,7 @@ import { RouteConfig } from '@nestjs/platform-fastify';
 import { createMcpHandler, fromJsonSchema, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { saveDraft } from '../../assistant/drafts.js';
-import { cardWords, jsonSchema, useTool } from '../../assistant/orchestrator.js';
+import { allOf, cardWords, jsonSchema, useTool } from '../../assistant/orchestrator.js';
 import { tools } from '../../assistant/tools/index.js';
 import type { Tool } from '../../assistant/tools/tool.js';
 import type { Sql } from '../../db.js';
@@ -133,7 +133,7 @@ export class McpController {
       return text(`Prepared, not done. ${cardWords(result.draft.card)}.${note ? ` Note: ${note}` : ''} It waits for their OK at ${ISSUER}/ask`);
     }
     if (result.kind === 'question') return text(`Nothing was prepared yet. Ask them: ${result.text}`);
-    return { ...text(result.text), ...(result.kind === 'error' && { isError: true }) };
+    return { ...text(allOf(result)), ...(result.kind === 'error' && { isError: true }) };
   }
 }
 

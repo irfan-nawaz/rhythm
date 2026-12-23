@@ -846,6 +846,12 @@ export interface AssistantMessage {
   /** What it looked at, in order. */
   steps: { specialist: Specialist; tool: string; ok: boolean }[];
   error: 'unreachable' | 'missing' | 'busy' | 'broken' | 'late' | null;
+  /** The model that wrote it. Null for a plain "Okay, nothing changed", which needs none. */
+  model: string | null;
+  /** The second model answered, because the first one was down. */
+  fallback: boolean;
+  /** They reported it as wrong. */
+  reported: boolean;
   createdAt: string;
   drafts: AssistantDraft[];
 }
@@ -854,8 +860,8 @@ export interface AssistantMessage {
 export interface AssistantResponse {
   available: boolean;
   model: string | null;
-  /** Questions stay on your own machines; false when they go to Claude. */
-  private: boolean;
+  /** When questions leave your own machines and go to Claude: never, always, or while your own model is down. */
+  sentOut: 'never' | 'always' | 'when_down';
   chat: { id: string; messages: AssistantMessage[] } | null;
   /** Changes other AI apps prepared, waiting for a yes. */
   fromApps: AssistantDraft[];

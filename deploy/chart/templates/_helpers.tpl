@@ -37,6 +37,7 @@ env:
   {{- with .Values.assistant }}
   {{- if .model }}
   - { name: ASSISTANT_MODEL, value: {{ .model | quote }} }
+  - { name: ASSISTANT_FALLBACK_MODEL, value: {{ .fallback | default "" | quote }} }
   - { name: OLLAMA_URL, value: "http://{{ .ip }}:{{ .port }}" }
   {{- end }}
   {{- end }}

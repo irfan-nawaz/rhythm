@@ -53,6 +53,7 @@
     "db:seed": "tsx src/scripts/seed.ts",
     "db:seed:demo": "tsx src/scripts/seed.ts --demo",
     "db:seed:lab": "tsx src/scripts/seed.ts --lab",
+    "assistant:reports": "tsx src/scripts/assistant-reports.ts",
     "vapid:keys": "web-push generate-vapid-keys",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts"

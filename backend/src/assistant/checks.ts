@@ -32,21 +32,31 @@ export function unsupportedNumbers(answer: string, sources: string[]): string[] 
   return tokens.filter((token) => (/^\d{1,2}:\d{2}$/.test(token) ? !known.has(forms(token)[0]!) : !forms(token).some((form) => known.has(form))));
 }
 
-const DONE = '(?:added|created|logged|saved|recorded|scheduled|updated|changed|deleted|removed|ticked|marked|paused|switched|turned|moved|renamed|completed|sent|set(?: up)?)';
+const DONE =
+  '(?:added|created|logged|saved|recorded|scheduled|rescheduled|updated|changed|replaced|deleted|removed|cancelled|canceled|ticked|marked|paused|switched|turned|moved|renamed|completed|approved|confirmed|pressed|tapped|sent|set(?: up)?)';
 const CLAIMS = [
   // "I've added", "I have already logged", "I just set"
   new RegExp(`\\bI(?:'ve|’ve| have)? (?:now |just |already |also |successfully )*${DONE}\\b`, 'i'),
-  // "has been added", "is now logged", "was updated"
+  // "has been added", "is now logged", "is switched off now"
   new RegExp(`\\b(?:has|have) (?:now |just |already |also |successfully )*been (?:successfully )?${DONE}\\b`, 'i'),
-  new RegExp(`\\b(?:is|are) now ${DONE}\\b`, 'i'),
-  // "Done! …", "All set."
-  /^\s*(?:done|all done|all set)\b[.!]/i,
-  // Hindi: "जोड़ दिया", "दर्ज कर दिया है"
-  /(?:जोड़|बना|लिख|हटा|बदल|कर|सेव कर|दर्ज कर) (?:दिया|दी|दिए)(?: गया| गई)?(?: है)?/,
+  new RegExp(`(?:\\b(?:is|are)|['’]s) (?:now ${DONE}\\b|${DONE}(?: on| off)? now\\b)`, 'i'),
+  // "The gym task is gone.", "It's deleted!" But not "a chat is deleted after 30 days".
+  /(?:\b(?:is|are)|['’]s) (?:gone|deleted|removed)\s*(?:[.!,]|$)/im,
+  // "Done! …", "All set.", "It's done."
+  /^\s*(?:done|all done|all set)\b\s*[.,!]/i,
+  /(?:^|[.!?]\s+)(?:it|that|this)(?:['’]s| is) (?:all )?(?:done|taken care of|sorted)\b/i,
+  // "I'll remind you at 9": not before they tapped the card
+  /\bI(?:['’]ll| will) (?:remind|wake|notify|alert)\b/i,
+  // Hindi: "जोड़ दिया", "दर्ज कर दिया है", "याद दिलाऊँगा". Not "तैयार कर दिया": ready is what it is.
+  /(?:जोड़|बना|लिख|हटा|मिटा|बदल|(?<!तैयार )कर) (?:दिया|दी|दिए)/,
+  /याद दिला(?:ऊँग|ऊंग| दूँग| दूंग)/,
 ];
 
 /** Does the answer say that something was changed? When nothing was, that has to go. */
 export const claimsAChange = (answer: string) => CLAIMS.some((claim) => claim.test(answer));
+
+/** Does it point to a card? "It's ready to check." When there is none, that's as wrong as saying it's done. */
+export const pointsToACard = (answer: string) => /\b(?:is|are|it['’]s|they['’]re|all) (?:now )?ready\b|\bready (?:to check|for you)\b|तैयार (?:है|हैं|कर दिया|कर दी)/i.test(answer);
 
 /** Leftovers of formatting and tool syntax that people shouldn't see. */
 export function cleanText(text: string): string {

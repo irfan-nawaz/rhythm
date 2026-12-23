@@ -76,7 +76,8 @@ interface Common<Input extends z.ZodObject> {
 
 export interface LookUpTool<Input extends z.ZodObject = z.ZodObject> extends Common<Input> {
   kind: 'look_up';
-  run(ctx: ToolContext, input: z.infer<Input>): Promise<string>;
+  /** What it found, in words a person could read too. `hint` is only for the model: what to try when that wasn't it. */
+  run(ctx: ToolContext, input: z.infer<Input>): Promise<string | { text: string; hint: string }>;
 }
 
 export interface ChangeTool<Input extends z.ZodObject = z.ZodObject> extends Common<Input> {

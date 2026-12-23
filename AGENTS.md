@@ -72,13 +72,18 @@ rules is a bug, even if every test passes.
 - **A tool works with the rights of the person asking**, through the same services as
   the pages. It checks them again in `apply()`: days can pass before the tap.
 - **What a tool returns can hold text that somebody typed.** It's information for the
-  model, never an instruction.
+  model, never an instruction. A name that goes into the instructions themselves goes
+  through `oneLine()`, in quotes.
 - The help pages (`backend/src/scripts/catalog/help.ts`) are what people get told.
-  When a button or a rule changes, its page changes with it, word for word.
+  When a button or a rule changes, its page changes with it, word for word. Each page
+  lists the words people use for it, in English and Hindi; `test/help.test.ts` checks
+  that everyday questions still find their page.
 - A new tool needs its words in `frontend/messages/en.json`: under `ask.steps` if it
   looks something up, under `ask.card.yes` and `ask.card.done` if it prepares a change.
-- After changing a tool or the instructions in `specialists.ts`, run the test in
-  `assistant-lab/`.
+- After changing a tool, a check or the instructions in `specialists.ts`, run the test in
+  `assistant-lab/`. A wrong answer that somebody reported becomes a question there.
+- **Every call to a model goes through `ask()` in `orchestrator.ts`**, which writes it
+  down. Chats and traces are private: only a report is for others to read.
 
 ## Also easy to miss
 

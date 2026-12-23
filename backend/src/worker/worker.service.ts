@@ -1,6 +1,7 @@
 import { Injectable, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
 import { Worker, type Job } from 'bullmq';
 import { AnswerService, ShuttingDown } from '../assistant/answer.service.js';
+import { instructionsVersion } from '../assistant/orchestrator.js';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 import { jobDuration, queueJobs } from '../metrics.js';
@@ -78,7 +79,8 @@ export class WorkerService implements OnApplicationBootstrap, BeforeApplicationS
       if (final) void this.answers.fail(job.data.messageId, 'broken').catch(() => {});
     });
     this.assistant.on('error', (err) => logger.error({ err }, 'assistant worker error'));
-    logger.info({ model: config.assistant!.model, concurrency: config.ASSISTANT_CONCURRENCY }, 'assistant started');
+    const { model, fallback } = config.assistant!;
+    logger.info({ model, fallback, instructions: instructionsVersion(), concurrency: config.ASSISTANT_CONCURRENCY }, 'assistant started');
   }
 
   /**

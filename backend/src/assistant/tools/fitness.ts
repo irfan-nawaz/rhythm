@@ -6,7 +6,7 @@ import { mondayOf } from '../../domain/kitchen.js';
 import { addDays, todayIn } from '../../domain/schedule.js';
 import { checkEntry, loadWeight, planGoal, type GoalChange, type WeightOverview } from '../../domain/weight-data.js';
 import { MAX_KG_PER_WEEK, STEADY_KG_PER_WEEK, type WeightPoint } from '../../domain/weight.js';
-import { dayWord, plain, readDay, shortDate } from '../words.js';
+import { dayWord, mentionsNumber, plain, readDay, shortDate } from '../words.js';
 import { change, lookUp, ToolError, type Card, type Tool, type ToolContext } from './tool.js';
 
 // What the Fitness specialist can look up and prepare: workouts, exercises,
@@ -309,6 +309,7 @@ const logWeight = change<z.ZodObject, WeightPoint>({
     const input = raw as { weight: number; unit?: 'kg' | 'lb'; day?: string };
     const day = input.day ? readDay(input.day, ctx.today, 'back') : ctx.today;
     if (!day) throw new ToolError(`"${input.day}" isn't a day. Give a date like ${ctx.today}, or a word like yesterday.`);
+    if (!mentionsNumber(ctx.said, input.weight)) throw new ToolError(`They never said ${input.weight}. Use the number they wrote, or ask for it.`);
     const entry = checkEntry({ day, kg: toKg(input.weight, input.unit) }, ctx.today);
     const w = await loadWeight(ctx.db, ctx.user.id, ctx.today);
     const existing = w.entries.find((e) => e.day === day);

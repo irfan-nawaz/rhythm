@@ -27,7 +27,7 @@ rhythm/
 │   ├── src/scripts/    migrate and seed
 │   └── migrations/     plain SQL, applied in order
 ├── docs/            architecture and runtime contract
-├── assistant-lab/   60 requests with known answers, to test the assistant
+├── assistant-lab/   60 requests with known answers and 12 attacks, to test the assistant
 └── compose.yaml     local Postgres, Valkey x2, Mailpit and ntfy (dependencies only)
 ```
 
@@ -84,7 +84,8 @@ rhythm/
 - **Ask Rhythm**: an assistant with a specialist for tasks, one for fitness and
   one for support. It looks things up with the rights of whoever asks, and
   prepares changes as a card: nothing happens until you tap the button. It
-  runs on a model of your own, or on Claude.
+  runs on a model of your own, or on Claude, and one can stand in for the
+  other. "Wrong answer?" sends one to whoever runs the server.
 - **Works in other AI apps**: connect Claude to Rhythm from its settings, sign
   in, and use the same tools there. What it wants to change waits in Rhythm
   for your OK.
@@ -164,6 +165,9 @@ ollama pull qwen3.5:4b-q4_K_M      # 3.3 GB, once
 Restart the backend and open Ask Rhythm from Home. Another model, or Claude, is
 one setting in `backend/.env` (see `ASSISTANT_MODEL` in `.env.example`). How good
 its answers are is what [assistant-lab](assistant-lab/README.md) measures.
+
+`npm run assistant:reports` prints the answers people reported as wrong, with
+every step behind them.
 
 To use Rhythm from Claude Code on the same computer:
 

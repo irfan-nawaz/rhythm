@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { DraftCard } from '@/components/draft-card';
-import { EmptyState, ErrorNote, Loading } from '@/components/kit';
+import { BusyButton, EmptyState, ErrorNote, FormField, Loading, Sheet } from '@/components/kit';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -142,9 +142,10 @@ export function AskView({ about }: { about: keyof typeof SUGGESTIONS }) {
             <Start about={about} onSend={send} onEdit={edit} />
           ) : (
             <div role="log" aria-label={t('conversation')} className="flex flex-1 flex-col gap-6 pb-6">
-              {messages.map((m, i) => (
-                <Message key={m.id} message={m} onRetry={i === messages.length - 1 && !ask.isPending ? () => send(messages[i - 1]?.text ?? '') : undefined} />
-              ))}
+              {messages.map((m, i) => {
+                const last = i === messages.length - 1 && !ask.isPending;
+                return <Message key={m.id} message={m} last={last} onRetry={last ? () => send(messages[i - 1]?.text ?? '') : undefined} />;
+              })}
               {ask.isPending ? (
                 <>
                   <Question text={ask.variables} />
@@ -154,7 +155,7 @@ export function AskView({ about }: { about: keyof typeof SUGGESTIONS }) {
             </div>
           )}
           <Notes
-            isPrivate={chat.data.private}
+            sentOut={chat.data.sentOut}
             days={chat.data.keptDays}
             replaces={startedNew && !ask.isPending}
             chatId={!empty && !working && !ask.isPending ? (chat.data.chat?.id ?? null) : null}
@@ -229,7 +230,7 @@ function Question({ text }: { text: string }) {
   );
 }
 
-function Message({ message: m, onRetry }: { message: AssistantMessage; onRetry?: () => void }) {
+function Message({ message: m, last, onRetry }: { message: AssistantMessage; last: boolean; onRetry?: () => void }) {
   const t = useTranslations('ask');
   if (m.role === 'person') return <Question text={m.text} />;
   const cards = m.drafts.map((d) => <DraftCard key={d.id} draft={d} />);
@@ -239,6 +240,7 @@ function Message({ message: m, onRetry }: { message: AssistantMessage; onRetry?:
       <Steps message={m} />
       {isOpen(m) ? <Working queued={m.status === 'queued'} /> : null}
       {m.text ? <Answer text={m.text} /> : null}
+      {m.fallback && m.model ? <p className="text-sm text-muted-foreground">{t(m.model.startsWith('claude-') ? 'byClaude' : 'byOwn')}</p> : null}
       {m.status === 'stopped' ? <p className="text-muted-foreground">{t('stopped')}</p> : null}
       {m.status === 'failed' ? (
         <div role="alert" className="flex items-start gap-3 rounded-2xl bg-late-soft px-4 py-3 text-late-ink">
@@ -254,7 +256,48 @@ function Message({ message: m, onRetry }: { message: AssistantMessage; onRetry?:
         </div>
       ) : null}
       {cards.length > 0 ? <div className="flex flex-col gap-3">{cards}</div> : null}
+      {last && m.model && m.status === 'done' ? <Report answer={m} /> : null}
     </div>
+  );
+}
+
+/** The way to say an answer was wrong. It shares this one answer with whoever runs the server, so it says so first. */
+function Report({ answer }: { answer: AssistantMessage }) {
+  const t = useTranslations('ask.report');
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState('');
+  const report = useMutation({
+    mutationFn: () => api.post(`/api/assistant/answers/${answer.id}/report`, { comment }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: KEY });
+      setOpen(false);
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+  if (answer.reported && !open) return <p className="text-sm text-muted-foreground">{t('sent')}</p>;
+  return (
+    <>
+      <Button variant="link" className="h-auto self-start p-0 text-sm text-muted-foreground underline" onClick={() => setOpen(true)}>
+        {t('ask')}
+      </Button>
+      <Sheet open={open} onOpenChange={setOpen} title={t('title')} description={t('shares')}>
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            report.mutate();
+          }}
+        >
+          <FormField label={t('comment')} hint={t('commentHint')}>
+            {(id) => <Textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1000} rows={3} />}
+          </FormField>
+          <BusyButton type="submit" className="self-end" busy={report.isPending}>
+            {t('send')}
+          </BusyButton>
+        </form>
+      </Sheet>
+    </>
   );
 }
 
@@ -322,7 +365,7 @@ function Answer({ text }: { text: string }) {
 }
 
 /** Where the words go, how long they're kept, and how to be rid of them now. */
-function Notes({ isPrivate, days, replaces, chatId }: { isPrivate: boolean; days: number; replaces: boolean; chatId: string | null }) {
+function Notes({ sentOut, days, replaces, chatId }: { sentOut: AssistantResponse['sentOut']; days: number; replaces: boolean; chatId: string | null }) {
   const t = useTranslations('ask');
   const queryClient = useQueryClient();
   const [sure, setSure] = useState(false);
@@ -342,7 +385,7 @@ function Notes({ isPrivate, days, replaces, chatId }: { isPrivate: boolean; days
   return (
     <div className="pb-4 text-sm text-muted-foreground">
       <p>
-        {t(isPrivate ? 'private' : 'claude')} {t('kept', { days })} {replaces ? t('replaces') : null}
+        {t(({ never: 'private', always: 'claude', when_down: 'whenDown' } as const)[sentOut])} {t('kept', { days })} {replaces ? t('replaces') : null}
       </p>
       {chatId && !sure ? (
         <Button variant="link" className="h-auto p-0 text-sm text-muted-foreground underline" onClick={() => setSure(true)}>

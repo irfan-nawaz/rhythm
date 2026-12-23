@@ -5,11 +5,13 @@ import { z } from 'zod';
 import { addQuestion, addReply, CHAT_DAYS, currentChat, DailyLimitReached } from '../../assistant/chats.js';
 import { draftsFromApps, DraftsService, type Draft } from '../../assistant/drafts.js';
 import { quickReply } from '../../assistant/quick-reply.js';
+import { reportAnswer, traceOf } from '../../assistant/traces.js';
 import { config } from '../../config.js';
 import { isUniqueViolation, type Sql } from '../../db.js';
 import { publishToUsers } from '../../events.js';
 import { QueueService, SQL } from '../../infra.module.js';
 import { logger } from '../../logger.js';
+import { assistantReports } from '../../metrics.js';
 import { CurrentUser } from '../common/auth.js';
 import { conflict, notFound } from '../common/errors.js';
 import type { SessionUser } from '../common/session.js';
@@ -20,6 +22,8 @@ const messageBody = z.object({
   /** The chat it continues. Without one it starts a new chat, which takes the place of the last. */
   chatId: z.uuid().nullish(),
 });
+
+const reportBody = z.object({ comment: z.string().trim().max(1000).nullish() });
 
 /** Questions keep a model busy for a while, so fewer of them than ordinary requests. */
 const questionLimit = {
@@ -50,8 +54,8 @@ export class AssistantController {
     return {
       available: config.assistant !== null,
       model: config.assistant?.model ?? null,
-      /** Whether questions stay on your own machines, for the note under an empty chat. */
-      private: config.assistant?.private ?? true,
+      /** When questions leave your own machines, for the note under the chat: never, always, or when_down. */
+      sentOut: config.assistant?.sentOut ?? 'never',
       chat,
       fromApps,
       keptDays: CHAT_DAYS,
@@ -105,6 +109,24 @@ export class AssistantController {
   async remove(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
     const [deleted] = await this.sql`delete from assistant_chats where id = ${id} and user_id = ${user.id} returning id`;
     if (!deleted) throw notFound('Chat');
+    this.changed(user.id);
+  }
+
+  /** How one of their own answers came about, call by call. For assistant-lab/. */
+  @Get('answers/:id/trace')
+  async trace(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
+    const trace = await traceOf(this.sql, user.id, id);
+    if (!trace) throw notFound('Answer');
+    return trace;
+  }
+
+  /** "Wrong answer?": shares this one answer, and how it came about, with whoever runs the server. */
+  @Post('answers/:id/report')
+  @HttpCode(204)
+  async report(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: reportBody }) { comment }: z.infer<typeof reportBody>) {
+    if (!(await reportAnswer(this.sql, user.id, id, comment || null))) throw notFound('Answer');
+    assistantReports.inc();
+    logger.info({ userId: user.id, messageId: id }, 'an answer was reported as wrong');
     this.changed(user.id);
   }
 

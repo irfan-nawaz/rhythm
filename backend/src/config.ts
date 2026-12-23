@@ -73,6 +73,10 @@ const schema = z.object({
   // Empty turns the assistant off. In development it's on, with Ollama on this
   // machine; in production it's off until you name a model.
   ASSISTANT_MODEL: z.string().trim().optional(),
+  // Answers when the first can't: switched off, too slow, broken. Either kind.
+  // A Claude model behind a private one means that questions do leave your
+  // machines while the private one is down; the app then says so.
+  ASSISTANT_FALLBACK_MODEL: z.string().trim().optional(),
   OLLAMA_URL: optionalUrl,
   ANTHROPIC_API_KEY: z.string().optional(),
   // Answers worked on at once, by all workers together. One graphics card does one at a time.
@@ -109,15 +113,18 @@ if (env.NODE_ENV === 'production') {
   }
 }
 
+/** Models by this name are Anthropic's; every other one runs on your own Ollama server. */
+export const isClaude = (model: string) => model.startsWith('claude-');
 const assistantModel = env.ASSISTANT_MODEL ?? (env.NODE_ENV === 'production' ? '' : 'qwen3.5:4b-q4_K_M');
-const assistantUsesClaude = assistantModel.startsWith('claude-');
-if (assistantUsesClaude && !env.ANTHROPIC_API_KEY) {
-  console.error(`ASSISTANT_MODEL is ${assistantModel}, which needs ANTHROPIC_API_KEY`);
-  process.exit(1);
-}
-if (assistantModel && !assistantUsesClaude && !env.OLLAMA_URL && env.NODE_ENV === 'production') {
-  console.error(`ASSISTANT_MODEL is ${assistantModel}, which needs OLLAMA_URL, the address of your Ollama server`);
-  process.exit(1);
+const fallbackModel = env.ASSISTANT_FALLBACK_MODEL && env.ASSISTANT_FALLBACK_MODEL !== assistantModel ? env.ASSISTANT_FALLBACK_MODEL : null;
+if (assistantModel) {
+  for (const [name, model] of [['ASSISTANT_MODEL', assistantModel], ['ASSISTANT_FALLBACK_MODEL', fallbackModel]] as const) {
+    if (!model) continue;
+    const missing = isClaude(model) ? !env.ANTHROPIC_API_KEY && 'ANTHROPIC_API_KEY' : !env.OLLAMA_URL && env.NODE_ENV === 'production' && 'OLLAMA_URL, the address of your Ollama server';
+    if (!missing) continue;
+    console.error(`${name} is ${model}, which needs ${missing}`);
+    process.exit(1);
+  }
 }
 
 /** Which process this is, from SERVICE_NAME or the entry file (src/api/main.ts -> "api"). */
@@ -145,9 +152,15 @@ export const config = {
   trustProxy: parseTrustProxy(env.TRUST_PROXY),
   shutdownDelayMs: env.SHUTDOWN_DELAY_MS ?? (env.NODE_ENV === 'production' ? 5000 : 0),
   pushEnabled: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
-  /** Null when the assistant is off. `private`: questions never leave your own machines. */
+  /** Null when the assistant is off. */
   assistant: assistantModel
-    ? { model: assistantModel, private: !assistantUsesClaude, ollamaUrl: env.OLLAMA_URL ?? 'http://localhost:11434' }
+    ? {
+        model: assistantModel,
+        fallback: fallbackModel,
+        ollamaUrl: env.OLLAMA_URL ?? 'http://localhost:11434',
+        /** When do questions leave your own machines, for Anthropic? */
+        sentOut: isClaude(assistantModel) ? ('always' as const) : fallbackModel && isClaude(fallbackModel) ? ('when_down' as const) : ('never' as const),
+      }
     : null,
   oauthRedirectHosts: env.OAUTH_REDIRECT_HOSTS.split(',').map((host) => host.trim().toLowerCase()).filter(Boolean),
   ntfyEnabled: Boolean(env.NTFY_URL),

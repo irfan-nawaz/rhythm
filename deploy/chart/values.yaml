@@ -52,6 +52,9 @@ assistant:
   # Or a Claude model, such as claude-haiku-5-5. That one costs money, sends what
   # people ask to Anthropic, and needs ANTHROPIC_API_KEY in the Secret.
   model: ""
+  # Answers while the first one is down. With a Claude model here, questions leave
+  # your network during that time; the app says so under the chat. Empty: nobody.
+  fallback: ""
   # The ai machine: Ollama.
   ip: 10.10.20.40
   port: 11434

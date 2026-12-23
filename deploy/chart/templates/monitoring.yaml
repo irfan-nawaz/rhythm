@@ -61,4 +61,18 @@ spec:
           labels: { severity: critical }
           annotations:
             summary: Nothing checks for due reminders any more.
+        - alert: AssistantModelDown
+          # Counted when somebody asks, so a quiet night raises nothing. Also when
+          # a second model stands in and nobody notices.
+          expr: |
+            sum by (model, result) (increase(assistant_model_calls_total{namespace="{{ .Release.Namespace }}", result!="ok"}[15m])) >= 2
+          labels: { severity: warning }
+          annotations:
+            summary: "The assistant's model {{ `{{ $labels.model }}` }} doesn't answer: {{ `{{ $labels.result }}` }}."
+        - alert: WrongAnswerReported
+          expr: |
+            sum(increase(assistant_reports_total{namespace="{{ .Release.Namespace }}"}[10m])) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: "Somebody reported a wrong answer. Read it with: kubectl -n {{ .Release.Namespace }} exec deploy/worker -- node dist/scripts/assistant-reports.js"
 {{- end }}

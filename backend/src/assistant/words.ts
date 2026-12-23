@@ -103,6 +103,16 @@ const TIME_WORDS =
 /** Did someone say anything about a time? If not, a time the model came up with is made up. */
 export const mentionsTime = (said: string) => TIME_WORDS.test(said);
 
+/**
+ * Did someone say this number, or one close to it ("74 and a half" for 74.5)?
+ * When they wrote no number at all it may have been in words, and when nobody
+ * knows what they wrote there's nothing to compare it with: then it passes.
+ */
+export function mentionsNumber(said: string | undefined, value: number): boolean {
+  const numbers = (said ?? '').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).match(/\d+(?:[.,]\d+)?/g) ?? [];
+  return numbers.length === 0 || numbers.some((n) => Math.abs(Number(n.replace(',', '.')) - value) < 1);
+}
+
 /** "Tue 22 Dec", with the year only when it isn't this one. */
 export function shortDate(date: string, today: string): string {
   return DateTime.fromISO(date, { zone: 'UTC' }).toFormat(date.slice(0, 4) === today.slice(0, 4) ? 'ccc d LLL' : 'ccc d LLL yyyy');
@@ -149,6 +159,9 @@ export const plain = (text: string) =>
     .normalize('NFKD')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
+
+/** Text somebody typed, on one line and not too long: for a place where a line break could look like a new instruction. */
+export const oneLine = (text: string, length = 60) => clip(text.replace(/[\s\p{Cc}]+/gu, ' ').trim(), length);
 
 export const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text);
 

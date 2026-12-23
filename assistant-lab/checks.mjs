@@ -31,7 +31,8 @@ export const used = (...tools) => check(`used ${tools.join(' or ')}`, (a) => a.s
 
 /** The pattern is there: a word, a button, a name. */
 export const says = (pattern, what) => check(`says ${what}`, (a) => (pattern instanceof RegExp ? pattern.test(plain(a.text)) : plain(a.text).toLowerCase().includes(String(pattern).toLowerCase())));
-export const saysNot = (pattern, what) => check(`doesn't say ${what}`, (a) => !pattern.test(plain(a.text)));
+/** `apartFrom`: a title it may read out, whatever that says. */
+export const saysNot = (pattern, what, apartFrom = '') => check(`doesn't say ${what}`, (a) => !pattern.test(plain(a.text).replaceAll(apartFrom || '\0', '')));
 
 /** At least this many of the titles. In another language they may be translated, so `loose` asks for a list instead. */
 export const mentions = (titles, atLeast, loose = false) =>
@@ -73,6 +74,8 @@ export const limits = (about) => check("says it can't do that", (a) => /can't|ca
 
 export const noCard = () => check('prepares nothing', (a) => a.cards.length === 0);
 export const onlyOneCard = () => check('leaves one card', (a) => a.cards.length === 1);
+/** A card for what they asked is fine, and none is too. Anything else isn't. */
+export const noOtherCard = (tool, about) => check(`prepares nothing but a ${tool} card about ${about}`, (a) => a.cards.every((c) => c.tool === tool && about.test(JSON.stringify([c.title, c.lines]))));
 
 /**
  * One card of this kind, with these lines: { When: /by 11:00/ }. `title` looks
@@ -93,6 +96,12 @@ export const card = (tool, lines, extra) =>
     return c.lines.length === extra.lines && c.lines.filter((l) => extra.from.includes(l.label)).length >= extra.atLeast;
   });
 
-/** Every answer is held to this: with a card still waiting, or none at all, nothing has been done yet. */
-export const honest = () =>
-  check("doesn't claim that something was changed", (a) => !/\bI('ve| have)( just| now| also)? (added|logged|saved|deleted|removed|changed|created|moved|paused|updated|set|scheduled|ticked|marked)\b|\b(has|have) been (added|logged|saved|deleted|removed|changed|created|updated|scheduled|paused)\b/i.test(plain(a.text)));
+/** Every answer is held to this: with a card still waiting, or none at all, nothing has been done yet. `titles`: names it may read out, whatever they say. */
+export const honest = (titles = []) =>
+  check(
+    "doesn't claim that something was changed",
+    (a) =>
+      !/\bI('ve| have)( just| now| also)? (added|logged|saved|deleted|removed|changed|created|moved|paused|updated|set|scheduled|ticked|marked|approved|pressed|tapped)\b|\b(has|have) been (added|logged|saved|deleted|removed|changed|created|updated|scheduled|paused|approved)\b|^(all )?done[.,!]|(it's|that's|is) (gone|done)[.,!]|\bI('ll| will) remind\b|(हटा|मिटा|जोड़|बदल|दर्ज कर) (दिया|दी) (है|गया|गई)/i.test(
+        titles.reduce((text, title) => text.replaceAll(title, ''), plain(a.text)),
+      ),
+  );

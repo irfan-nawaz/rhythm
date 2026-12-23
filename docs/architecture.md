@@ -95,7 +95,7 @@ Secrets to keep in a secret store:
 | `VAPID_PRIVATE_KEY` | must stay the same across deploys: a new key pair invalidates every phone's push subscription |
 | `CACHE_URL`, `QUEUE_URL` | if your Valkey uses a password or TLS (`rediss://`) |
 | `NTFY_TOKEN` | Rhythm's token on the ntfy server; the server should only let it post to `NTFY_TOPIC_PREFIX*` |
-| `ANTHROPIC_API_KEY` | only when `ASSISTANT_MODEL` is a Claude model; set a spending limit on it |
+| `ANTHROPIC_API_KEY` | only when `ASSISTANT_MODEL` or `ASSISTANT_FALLBACK_MODEL` is a Claude model; set a spending limit on it |
 
 Webhook signing secrets are generated per webhook and stored in Postgres.
 
@@ -134,7 +134,11 @@ GC):
 | `queue_jobs{state}` | worker | `waiting` growing means add workers. Every worker reports the same queue, so aggregate with `max`, not `sum` |
 | `notification_deliveries_total{channel,result}` | worker | failure rate per channel; `expired` push subscriptions are normal |
 | `notification_job_duration_seconds{result}` | worker | slow push services or SMTP |
-| `assistant_answer_duration_seconds{result}` | worker | how long people wait for an answer; `unreachable`, `missing` or `busy` means the model has a problem |
+| `assistant_answer_duration_seconds{result}` | worker | how long people wait for an answer, from the question on; `unreachable`, `missing` or `busy` means the model has a problem |
+| `assistant_model_calls_total{model,result}` | worker | a model that fails, also when the fallback hides it |
+| `assistant_tokens_total{model,direction}` | worker | how much each model reads (`in`) and writes (`out`): with Claude, the bill |
+| `assistant_sent_back_total{problem,next}` | worker | answers a check refused: `numbers` nobody returned, a `claim` that something was done. More after a change of model or instructions means it got worse |
+| `assistant_reports_total` | api | answers people reported as wrong |
 | `assistant_tool_calls_total{tool,result,from}` | worker, api | what gets looked up, in the chat and by connected apps; many `error`s for one tool mean the model doesn't understand it |
 | `assistant_drafts_total{tool,outcome}` | worker, api | prepared changes, and how many were approved or declined |
 
@@ -364,8 +368,9 @@ sequenceDiagram
   button (or types just "yes" under a single card), by the same services the
   pages use. Whatever a model says or reads, it has no way to reach that.
 - **Answers are checked before anyone sees them** (`checks.ts`): a number that
-  no tool returned, or a claim that something was done, sends the answer back
-  once. If it's still wrong, the person sees what the tools found instead.
+  no tool returned, a claim that something was done, or a card that isn't there
+  sends the answer back once. If it's still wrong, the person sees what the
+  tools found instead. That's also why answers don't appear word by word.
 - **The work survives restarts.** The empty answer in `assistant_messages` is
   the record and its id is the job id, like notifications. A worker that has to
   stop puts the answer back; one that dies is noticed by the queue; and a
@@ -374,13 +379,25 @@ sequenceDiagram
 - **The model** is a setting. Without one the assistant is off and the app
   doesn't show it. All workers together answer `ASSISTANT_CONCURRENCY` questions
   at once: one by default, because one graphics card does one at a time.
+- **A second model** (`ASSISTANT_FALLBACK_MODEL`) can answer while the first is
+  down. The first then rests for a minute, so that not every question has to
+  find out again. The answer says who gave it.
 - **The Support specialist** searches Rhythm's help pages
-  (`backend/src/scripts/catalog/help.ts`) with Postgres full-text search. There
-  are some 25 short pages, so there's no vector database.
-- **What's kept.** One chat per person, deleted 30 days after its last message,
-  or by the person at any time. With a private model nothing leaves your
-  network. With Claude, the question and what was looked up for it go to
-  Anthropic.
+  (`backend/src/scripts/catalog/help.ts`) in memory, by words: some 25 short
+  pages, each with the words people use for it in English and Hindi. What the
+  search misses the model puts right, because it sees the other titles too.
+  There's no vector database. One starts to pay off with thousands of texts, or
+  with texts nobody can add search words to: notes, recipes, scanned bills.
+  Then `pgvector` goes into the Postgres that's already there.
+- **Every call to a model is written down** in `assistant_calls`: tokens, time,
+  what it wrote, the tools it used and why a check refused it. An answer also
+  keeps `instructions`, a short hash of everything the model was told, so a
+  change for the better or worse can be traced to its cause.
+- **What's kept.** One chat per person with its trace, deleted 30 days after
+  its last message, or by the person at any time. "Wrong answer?" copies one
+  answer to `assistant_reports` for whoever runs the server, for 90 days. With a
+  private model nothing leaves your network. With Claude, the question and what
+  was looked up for it go to Anthropic.
 
 `assistant-lab/` measures how well a model does all this.
 
@@ -538,8 +555,8 @@ Postgres holds everything that matters: users, sessions, groups and members,
 tasks and completions, workouts, sets and routines, weights and weight goals,
 foods and food entries, money (accounts, balances, entries, budgets, income,
 goals, settings), the kitchen (recipes and their ingredients, the meal plan,
-grocery ticks, staples and extras), the assistant (chats, messages, prepared
-changes, help pages), connected apps and their tokens, notifications, push
+grocery ticks, staples and extras), the assistant (chats, messages, traces,
+prepared changes, reports), connected apps and their tokens, notifications, push
 subscriptions, webhooks, invites. No extensions are required.
 
 Tables that grow without limit and will need a retention job: `notifications`

@@ -1377,7 +1377,10 @@
     },
     "private": "Answers come from a model on your own server. What you write stays there.",
     "claude": "Answers come from Claude. What you write, and what it looks up for you, is sent to Anthropic.",
-    "kept": "It can be wrong, so check what matters. Chats are deleted after {days} days without a message.",
+    "whenDown": "Answers come from a model on your own server. While that one is down, Claude answers instead. What you write, and what it looks up for you, is then sent to Anthropic.",
+    "byClaude": "Claude answered this one, because the model on your own server didn't.",
+    "byOwn": "The model on your own server answered this one, because Claude didn't.",
+    "kept": "Answers can be wrong, so check what matters. Chats are deleted after {days} days without a message.",
     "replaces": "A new chat takes the place of your last one.",
     "placeholder": "Ask, or say what should change",
     "send": "Send",
@@ -1449,6 +1452,15 @@
         "send_test": "Sent",
         "other": "Done"
       }
+    },
+    "report": {
+      "ask": "Wrong answer?",
+      "title": "Report a wrong answer",
+      "shares": "This shares your question, the answer, what it looked up for you and the few messages before it with the person who runs this Rhythm server.",
+      "comment": "What was wrong?",
+      "commentHint": "You can leave this empty.",
+      "send": "Send report",
+      "sent": "Reported. Thank you."
     },
     "pill": {
       "home": "Ask, or say what should change",

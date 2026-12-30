@@ -1,0 +1,124 @@
+# Who may talk to whom. The first policy blocks everything in this namespace;
+# each one after it opens exactly one path.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Everyone may look up names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+---
+# The gateway reaches the web app and the API. The web app reaches the API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+spec:
+  podSelector:
+    matchLabels: {{- include "rhythm.selector" "web" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: traefik } }
+      ports: [{ port: 3000 }]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {{- include "rhythm.selector" "api" | nindent 14 }}
+      ports: [{ port: 4000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api
+spec:
+  podSelector:
+    matchLabels: {{- include "rhythm.selector" "api" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: traefik } }
+        - podSelector:
+            matchLabels: {{- include "rhythm.selector" "web" | nindent 14 }}
+      ports: [{ port: 4000 }]
+---
+# All backend processes, and the two jobs, reach the data machine.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-to-data
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: rhythm }
+    matchExpressions:
+      - { key: app.kubernetes.io/component, operator: In, values: [api, worker, scheduler, migrate, seed] }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: {{ .Values.data.ip }}/32 } }]
+      ports:
+        - { port: {{ .Values.data.postgresPort }} }
+        - { port: {{ .Values.data.cachePort }} }
+        - { port: {{ .Values.data.queuePort }} }
+---
+# Only the worker talks to the internet: push services, ntfy, webhooks and mail.
+# Never to anything private.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-internet
+spec:
+  podSelector:
+    matchLabels: {{- include "rhythm.selector" "worker" | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports: [{ port: 80 }, { port: 443 }, { port: 465 }, { port: 587 }]
+---
+{{- if .Values.assistant.model }}
+# The one private address it may call: the model on the ai machine.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-to-model
+spec:
+  podSelector:
+    matchLabels: {{- include "rhythm.selector" "worker" | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: {{ .Values.assistant.ip }}/32 } }]
+      ports: [{ port: {{ .Values.assistant.port }} }]
+---
+{{- end }}
+# Prometheus reads the metrics ports.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metrics
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: rhythm }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 9464 }, { port: 9465 }, { port: 9466 }]

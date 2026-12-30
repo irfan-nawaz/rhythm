@@ -1,0 +1,78 @@
+{{- if .Values.monitoring.enabled }}
+# Tells Prometheus where Rhythm's numbers are: every pod with a "metrics" port.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: rhythm
+  labels: {{- include "rhythm.selector" "monitoring" | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: rhythm }
+  podMetricsEndpoints:
+    - port: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rhythm
+  labels: {{- include "rhythm.selector" "monitoring" | nindent 4 }}
+spec:
+  groups:
+    - name: rhythm
+      rules:
+        - alert: RhythmPartDown
+          expr: kube_deployment_status_replicas_available{namespace="{{ .Release.Namespace }}"} == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: "No copy of {{ `{{ $labels.deployment }}` }} is running."
+        - alert: RhythmErrors
+          expr: |
+            sum(rate(http_request_duration_seconds_count{namespace="{{ .Release.Namespace }}", status_code=~"5.."}[5m]))
+              / sum(rate(http_request_duration_seconds_count{namespace="{{ .Release.Namespace }}"}[5m])) > 0.02
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: "{{ `{{ $value | humanizePercentage }}` }} of the API's answers are errors."
+        - alert: RhythmSlow
+          # The live-update stream stays open on purpose, so leave it out.
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="{{ .Release.Namespace }}", route!="/api/events"}[10m]))) > 0.5
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "One API request in 20 takes longer than {{ `{{ $value | humanizeDuration }}` }}."
+        - alert: RemindersPilingUp
+          # Every worker reports the same queue, so take the highest, not the sum.
+          expr: max(queue_jobs{namespace="{{ .Release.Namespace }}", state="waiting"}) > 50
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ `{{ $value }}` }} reminders are waiting to be sent."
+        - alert: RemindersFailing
+          expr: |
+            sum by (channel) (increase(notification_deliveries_total{namespace="{{ .Release.Namespace }}", result="failed"}[15m])) > 5
+          labels: { severity: warning }
+          annotations:
+            summary: "Sending reminders by {{ `{{ $labels.channel }}` }} keeps failing."
+        - alert: SchedulerStopped
+          expr: sum(increase(scheduler_tick_duration_seconds_count{namespace="{{ .Release.Namespace }}"}[5m])) == 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: Nothing checks for due reminders any more.
+        - alert: AssistantModelDown
+          # Counted when somebody asks, so a quiet night raises nothing. Also when
+          # a second model stands in and nobody notices.
+          expr: |
+            sum by (model, result) (increase(assistant_model_calls_total{namespace="{{ .Release.Namespace }}", result!="ok"}[15m])) >= 2
+          labels: { severity: warning }
+          annotations:
+            summary: "The assistant's model {{ `{{ $labels.model }}` }} doesn't answer: {{ `{{ $labels.result }}` }}."
+        - alert: WrongAnswerReported
+          expr: |
+            sum(increase(assistant_reports_total{namespace="{{ .Release.Namespace }}"}[10m])) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: "Somebody reported a wrong answer. Read it with: kubectl -n {{ .Release.Namespace }} exec deploy/worker -- node dist/scripts/assistant-reports.js"
+{{- end }}

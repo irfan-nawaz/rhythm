@@ -1,0 +1,18 @@
+# How to get a certificate: Let's Encrypt checks that you own the domain by
+# looking for a DNS record, which cert-manager creates in Cloudflare with the
+# token in the secret "cloudflare-dns". Nothing has to reach your house.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after cert-manager itself
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: { name: letsencrypt-account }
+    solvers:
+      - selector: { dnsZones: [byirfan.com] }
+        dns01:
+          cloudflare:
+            apiTokenSecretRef: { name: cloudflare-dns, key: token }

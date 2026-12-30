@@ -1,0 +1,21 @@
+# The addresses MetalLB may hand out, and how: one node answers for each address
+# on the "app" network, and another takes over if that node stops.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: app
+  namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after MetalLB itself
+spec:
+  addresses: [10.10.20.200-10.10.20.210]
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: app
+  namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  ipAddressPools: [app]

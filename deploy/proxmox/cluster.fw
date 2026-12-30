@@ -1,0 +1,53 @@
+# The firewall between your networks. Copy it to /etc/pve/firewall/cluster.fw on
+# the Proxmox host; install-firewall.sh does that safely.
+#
+# Rules run from top to bottom and the first match wins. Everything that isn't
+# listed is dropped. Edit this file, not the web UI: the UI adds every new rule
+# at the top, and here the order matters.
+
+[OPTIONS]
+
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+policy_forward: DROP
+
+[ALIASES]
+
+dns 192.168.1.11 # AdGuard Home
+edge 10.10.10.10 # cloudflared
+gateway 10.10.20.200 # the cluster's load balancer address
+data 10.10.30.30 # Postgres and both Valkeys
+
+[IPSET management] # may open the Proxmox web UI and SSH
+
+192.168.1.0/24
+100.64.0.0/10
+
+[IPSET private]
+
+10.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+100.64.0.0/10
+
+[RULES]
+
+IN ACCEPT -source 10.10.20.0/24 -p tcp -dport 9100 # Prometheus reads the host's metrics
+
+FORWARD ACCEPT -source 100.64.0.0/10 -dest 10.10.0.0/16 -p tcp -dport 22,443,6443,11434 # you, over Tailscale: SSH, web pages, kubectl, the local AI model
+FORWARD ACCEPT -source 100.64.0.0/10 -dest dc/dns -p tcp -dport 53,80 # you, over Tailscale: DNS and AdGuard's page
+FORWARD ACCEPT -source 100.64.0.0/10 -dest dc/dns -p udp -dport 53
+
+FORWARD ACCEPT -source 10.10.0.0/16 -dest dc/dns -p udp -dport 53 # every machine: DNS
+FORWARD ACCEPT -source 10.10.0.0/16 -dest dc/dns -p tcp -dport 53
+FORWARD ACCEPT -source dc/edge -dest dc/gateway -p tcp -dport 443 # the tunnel reaches the gateway, and nothing else inside
+FORWARD ACCEPT -source 10.10.20.0/24 -dest dc/data -p tcp -dport 5432,6379,6380 # Rhythm reaches its database, cache and queue
+
+FORWARD DROP -dest +dc/private -log info # nothing else private; below this line is the internet
+
+FORWARD ACCEPT -source dc/edge -p tcp -dport 7844 # the tunnel to Cloudflare
+FORWARD ACCEPT -source dc/edge -p udp -dport 7844
+FORWARD ACCEPT -source 10.10.20.0/24 -p tcp -dport 465,587 # email from Rhythm's worker
+FORWARD ACCEPT -source 10.10.0.0/16 -p tcp -dport 80,443 # updates, images, push services, backups to R2
+FORWARD ACCEPT -source 10.10.0.0/16 -p udp -dport 123 # the time

@@ -1,0 +1,20 @@
+# The one thing you apply by hand. It tells Argo CD to run everything in
+# deploy/cluster/apps, so from here on you change the cluster by changing Git.
+#
+#   kubectl apply -f deploy/cluster/root.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfan-nawaz/rhythm.git
+    targetRevision: main
+    path: deploy/cluster/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

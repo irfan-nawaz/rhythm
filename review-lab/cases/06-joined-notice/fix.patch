@@ -1,0 +1,28 @@
+diff --git a/backend/src/api/invites/invites.controller.ts b/backend/src/api/invites/invites.controller.ts
+index bcb5111..5996dac 100644
+--- a/backend/src/api/invites/invites.controller.ts
++++ b/backend/src/api/invites/invites.controller.ts
+@@ -160,7 +160,7 @@ export class InvitesController {
+       if (existing) {
+         // Taking over "Papa" while already in the group would leave two of you.
+         if (invite.memberId) throw conflict("You're already in this group with your own login", 'already_member');
+-        return { groupId: invite.groupId, joined: false };
++        return { groupId: invite.groupId, joined: false, noticeId: null };
+       }
+ 
+       if (invite.memberId) {
+@@ -177,11 +177,11 @@ export class InvitesController {
+         from invites where id = ${invite.id} and created_by is not null
+         on conflict do nothing
+         returning id`;
+-      if (notice) await this.queue.enqueueNotification(notice.id);
+-      return { groupId: invite.groupId, joined: true };
++      return { groupId: invite.groupId, joined: true, noticeId: notice?.id ?? null };
+     });
+ 
++    if (result.noticeId) await this.queue.enqueueNotification(result.noticeId).catch(() => undefined); // the sweep retries
+     if (result.joined) void this.live.publishToGroup(result.groupId, { type: 'group.changed' });
+-    return result;
++    return { groupId: result.groupId, joined: result.joined };
+   }
+ }

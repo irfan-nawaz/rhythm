@@ -1,0 +1,20 @@
+{
+  "title": "Drop tasks.sort_order",
+  "bug": "Nothing sets it, but the query behind Today, Home and the calendar still sorts by it (tasks.service.ts, visibleTasks).",
+  "effect": "Right after the migration, Today, Home and the calendar fail for everyone.",
+  "severity": "critical",
+  "kind": "deploy",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/migrations/0009_drop_sort_order.sql",
+      "line": 2,
+      "endLine": 2
+    },
+    {
+      "file": "backend/src/api/tasks/tasks.service.ts",
+      "line": 71,
+      "endLine": 71
+    }
+  ]
+}

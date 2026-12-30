@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { TasksService } from '../api/tasks/tasks.service.js';
+import { AnswerService } from '../assistant/answer.service.js';
 import { config } from '../config.js';
 import { InfraModule } from '../infra.module.js';
 import { logger } from '../logger.js';
@@ -12,7 +14,7 @@ import { WorkerService } from './worker.service.js';
 // Like the scheduler, the worker is a Nest application context with no public
 // HTTP server; it only listens on METRICS_PORT for /metrics and /healthz.
 
-@Module({ imports: [InfraModule], providers: [DeliveryService, WorkerService] })
+@Module({ imports: [InfraModule], providers: [DeliveryService, TasksService, AnswerService, WorkerService] })
 class WorkerModule {}
 
 async function bootstrap(): Promise<void> {

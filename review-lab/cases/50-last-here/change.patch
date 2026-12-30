@@ -1,0 +1,36 @@
+diff --git a/backend/migrations/0009_last_seen.sql b/backend/migrations/0009_last_seen.sql
+new file mode 100644
+index 0000000..4c84b53
+--- /dev/null
++++ b/backend/migrations/0009_last_seen.sql
+@@ -0,0 +1,3 @@
++-- When someone last used the app, to within a few minutes. Null: not since
++-- this was added.
++alter table users add column last_seen_at timestamptz;
+diff --git a/backend/src/api/common/session.ts b/backend/src/api/common/session.ts
+index ebc3265..cdbf0b6 100644
+--- a/backend/src/api/common/session.ts
++++ b/backend/src/api/common/session.ts
+@@ -67,6 +67,8 @@ async function resolveSession(token: string): Promise<SessionUser | null> {
+   if (!userId) return null;
+   return cached<SessionUser | null>(userCacheKey(userId), CACHE_TTL_SECONDS, async () => {
+     const [user] = await sql<SessionUser[]>`select id, email, name, timezone from users where id = ${userId}`;
++    // Only when the cache has expired: every few minutes at most. Nobody waits for it.
++    if (user) void sql`update users set last_seen_at = now() where id = ${userId}`;
+     return user ?? null;
+   });
+ }
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index d907e48..2741050 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -73,7 +73,8 @@ export class GroupsController {
+     const me = await this.access.requireMember(user.id, id);
+     const members = await this.sql`
+       select m.id, m.name, m.role, m.user_id is not null as has_account, m.user_id = ${user.id} as is_you,
+-             case when ${me.role} in ('owner', 'admin') then u.email end as email
++             case when ${me.role} in ('owner', 'admin') then u.email end as email,
++             case when ${me.role} in ('owner', 'admin') then u.last_seen_at end as last_seen_at
+       from members m left join users u on u.id = m.user_id
+       where m.group_id = ${id}
+       order by (m.role = 'owner') desc, m.created_at`;

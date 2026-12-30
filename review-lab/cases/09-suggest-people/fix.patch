@@ -1,0 +1,13 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index a51bea6..432a7b7 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -93,7 +93,7 @@ export class GroupsController {
+       join members other on other.group_id = mine.group_id
+       join users u on u.id = other.user_id
+       where mine.user_id = ${user.id}
+-        and u.id not in (select user_id from members where group_id = ${id})
++        and not exists (select 1 from members m where m.group_id = ${id} and m.user_id = u.id)
+       order by u.name`;
+     return { people };
+   }

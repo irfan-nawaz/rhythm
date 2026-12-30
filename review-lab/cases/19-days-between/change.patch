@@ -1,0 +1,59 @@
+diff --git a/backend/src/api/money/money.controller.ts b/backend/src/api/money/money.controller.ts
+index 39f971b..9c17837 100644
+--- a/backend/src/api/money/money.controller.ts
++++ b/backend/src/api/money/money.controller.ts
+@@ -32,7 +32,7 @@ import {
+   reachable,
+   type AccountRow,
+ } from '../../domain/money-data.js';
+-import { addDays, scheduledBetween, todayIn } from '../../domain/schedule.js';
++import { addDays, daysBetween, scheduledBetween, todayIn } from '../../domain/schedule.js';
+ import { QueueService, SQL } from '../../infra.module.js';
+ import { CurrentUser } from '../common/auth.js';
+ import { badRequest, notFound } from '../common/errors.js';
+@@ -543,10 +543,6 @@ export class MoneyController {
+   }
+ }
+ 
+-function daysBetween(from: string, to: string): number {
+-  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+-}
+-
+ /** Days since the most recently updated account was typed in. */
+ function staleDays(accounts: AccountRow[], today: string): number | null {
+   const dates = accounts.map((a) => a.recordedOn).filter((d): d is string => d !== null);
+diff --git a/backend/src/domain/dashboard-data.ts b/backend/src/domain/dashboard-data.ts
+index 0eb2f3d..8011712 100644
+--- a/backend/src/domain/dashboard-data.ts
++++ b/backend/src/domain/dashboard-data.ts
+@@ -5,7 +5,7 @@ import { countFrom, mondayOf, shoppingWeek } from './kitchen.js';
+ import { loadGroceries, weekRange } from './kitchen-data.js';
+ import { SAVING_CATEGORY } from './money.js';
+ import { getSettings, HORIZON_DAYS, loadBills, moneyForecast } from './money-data.js';
+-import { addDays, todayIn } from './schedule.js';
++import { addDays, daysBetween, todayIn } from './schedule.js';
+ 
+ // The Home dashboard's sections, each loaded on its own so one that's slow or
+ // failing doesn't take the others down. Each returns null when the person
+@@ -16,8 +16,6 @@ interface Person {
+   timezone: string;
+ }
+ 
+-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+-
+ /**
+  * Money: what's safe to spend, the next bill and payday, and what feeds the
+  * "Needs you" list (bills coming up, a shortfall, budgets gone over, balances
+diff --git a/backend/src/domain/schedule.ts b/backend/src/domain/schedule.ts
+index 84b0f6a..6372611 100644
+--- a/backend/src/domain/schedule.ts
++++ b/backend/src/domain/schedule.ts
+@@ -76,7 +76,7 @@ function dayInMonth(dayOfMonth: number | null | undefined, ref: CalendarDay): nu
+ }
+ 
+ /** Whole days from one date to another. Date-only ISO strings parse as UTC midnight, so this is exact. */
+-function daysBetween(from: string, to: string): number {
++export function daysBetween(from: string, to: string): number {
+   return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+ }
+ 

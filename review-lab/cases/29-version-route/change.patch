@@ -1,0 +1,43 @@
+diff --git a/backend/.env.example b/backend/.env.example
+index 53ab197..2117a19 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -4,6 +4,8 @@
+ 
+ NODE_ENV=development
+ LOG_LEVEL=info
++# Which build this is, shown by GET /api/version. Set by the image build.
++# APP_VERSION=dev
+ 
+ # ---- API --------------------------------------------------------------------
+ PORT=4000
+diff --git a/backend/src/api/health/health.controller.ts b/backend/src/api/health/health.controller.ts
+index 3c909c9..dc69f22 100644
+--- a/backend/src/api/health/health.controller.ts
++++ b/backend/src/api/health/health.controller.ts
+@@ -66,6 +66,12 @@ export class HealthController {
+     return { status: 'ok' };
+   }
+ 
++  /** Which build is running. Public, like the rest of this controller: a status page asks for it without signing in. */
++  @Get('api/version')
++  version() {
++    return { version: config.APP_VERSION };
++  }
++
+   /**
+    * Readiness: should this instance get traffic right now? Fails while
+    * draining or when the database is unreachable. The cache is reported but
+diff --git a/backend/src/config.ts b/backend/src/config.ts
+index 095a1af..ba647d6 100644
+--- a/backend/src/config.ts
++++ b/backend/src/config.ts
+@@ -25,6 +25,8 @@ const schema = z.object({
+   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+   SERVICE_NAME: z.string().optional(),
++  // Which build this is, for GET /api/version. The image build sets it.
++  APP_VERSION: z.string().max(100).default('dev'),
+ 
+   HOST: z.string().default('0.0.0.0'),
+   PORT: int(4000),

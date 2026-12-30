@@ -1,16 +1,19 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { AddFood } from '@/components/add-food';
 import { WeekBars } from '@/components/charts';
+import { FoodTabs, LogMealSheet, type LoggableMeal } from '@/components/kitchen-kit';
 import { ErrorNote, Loading, Meter, PageHeader } from '@/components/kit';
 import { useMe } from '@/components/me';
 import { Button } from '@/components/ui/button';
-import { api, errorMessage, type FoodEntry, type Meal } from '@/lib/api';
+import { api, errorMessage, type FoodEntry, type Meal, type PlannedToday } from '@/lib/api';
+import { formatAmount, storeGroup } from '@/lib/kitchen';
 import { addDays, formatDay, nowIn, relativeDay } from '@/lib/time';
 
 const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -29,6 +32,7 @@ interface WeekResponse {
 /** `add` and `date` come from /food?add=lunch&date=..., the Log button on a meal task in Today. */
 export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: string | null }) {
   const t = useTranslations('food');
+  const tp = useTranslations('kitchen.fromPlan');
   const locale = useLocale();
   const me = useMe();
   const queryClient = useQueryClient();
@@ -45,6 +49,9 @@ export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: 
   const day = useQuery({ queryKey: ['nutrition', 'day', date], queryFn: () => api.get<DayResponse>(`/api/nutrition/day?date=${date}`) });
   // Always the week up to today; picking a bar opens that day.
   const week = useQuery({ queryKey: ['nutrition', 'week', today], queryFn: () => api.get<WeekResponse>(`/api/nutrition/week?end=${today}`) });
+  // What the family plan says is on the menu that day, ready to log.
+  const planned = useQuery({ queryKey: ['kitchen', 'today', date], queryFn: () => api.get<{ entries: PlannedToday[] }>(`/api/meal-plan/today?date=${date}`) });
+  const [logging, setLogging] = useState<LoggableMeal | null>(null);
 
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/api/nutrition/entries/${id}`),
@@ -52,8 +59,14 @@ export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: 
     onError: (err) => toast.error(errorMessage(err)),
   });
 
-  if (day.isPending) return <Loading />;
-  if (day.isError) return <ErrorNote message={errorMessage(day.error)} onRetry={() => day.refetch()} />;
+  const top = (
+    <>
+      <PageHeader title={t('title')} />
+      <FoodTabs />
+    </>
+  );
+  if (day.isPending) return (<>{top}<Loading /></>);
+  if (day.isError) return (<>{top}<ErrorNote message={errorMessage(day.error)} onRetry={() => day.refetch()} /></>);
 
   const { totals, goals, entries } = day.data;
   const macros = [
@@ -64,7 +77,7 @@ export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: 
 
   return (
     <>
-      <PageHeader title={t('title')} />
+      {top}
 
       <div className="-mt-2 mb-4 flex items-center justify-between">
         <Button variant="ghost" size="sm" disabled={date <= addDays(today, -30)} onClick={() => setDate(addDays(date, -1))}>
@@ -101,6 +114,46 @@ export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: 
         {!goals.kcal ? <p className="mt-4 text-sm text-muted-foreground">{t('noGoals')}</p> : null}
       </section>
 
+      {planned.data && planned.data.entries.length > 0 ? (
+        <section aria-labelledby="planned" className="mb-8">
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <h2 id="planned" className="font-bold">
+              {date === today ? tp('today') : tp('day')}
+            </h2>
+            <Link href="/food/plan" className="text-sm font-semibold text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              {tp('open')}
+            </Link>
+          </div>
+          <ul className="divide-y">
+            {planned.data.entries.map((p) => (
+              <li key={p.id} className="flex min-h-14 items-center gap-3 py-1">
+                <span aria-hidden className="text-xl">
+                  {p.recipeId ? (p.emoji ?? '🍽️') : '📝'}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className={p.recipeId ? 'block truncate font-semibold' : 'block truncate text-muted-foreground italic'}>{p.title ?? p.note}</span>
+                  <span className="block truncate text-sm text-muted-foreground">{[t(`meals.${p.meal}`), p.groupKind === 'shared' ? p.groupName : null].filter(Boolean).join(', ')}</span>
+                </span>
+                {p.logged ? (
+                  <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-done">
+                    <Check aria-hidden className="size-4" />
+                    {tp('logged')}
+                  </span>
+                ) : p.recipeId && p.kcal != null ? (
+                  <Button variant="secondary" size="sm" className="shrink-0" onClick={() => setLogging({ id: p.id, title: p.title ?? '', emoji: p.emoji, kcal: p.kcal! })}>
+                    {tp('log')}
+                  </Button>
+                ) : p.recipeId ? (
+                  <Link href={`/food/recipes?recipe=${p.recipeId}`} onClick={() => storeGroup(p.groupId)} className="shrink-0 text-sm font-semibold underline underline-offset-4">
+                    {tp('addCalories')}
+                  </Link>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {MEALS.map((meal) => {
         const list = entries.filter((e) => e.meal === meal);
         const kcal = list.reduce((sum, e) => sum + e.kcal, 0);
@@ -125,7 +178,7 @@ export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: 
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{e.foodName}</span>
                       <span className="block text-sm text-muted-foreground">
-                        {number.format(e.quantityG)} g, {number.format(e.kcal)} kcal, P {one.format(e.proteinG)} g, C {one.format(e.carbsG)} g, F {one.format(e.fatG)} g
+                        {e.servings != null ? tp('servings', { count: e.servings <= 1 ? 1 : 2, servings: formatAmount(e.servings, 'pcs', locale) }) : `${number.format(e.quantityG ?? 0)} g`}, {number.format(e.kcal)} kcal, P {one.format(e.proteinG)} g, C {one.format(e.carbsG)} g, F {one.format(e.fatG)} g
                       </span>
                     </span>
                     <Button variant="ghost" size="icon" aria-label={t('remove', { food: e.foodName })} onClick={() => remove.mutate(e.id)}>
@@ -167,6 +220,7 @@ export function FoodView({ add, initialDate }: { add: Meal | null; initialDate: 
       ) : null}
 
       <AddFood open={adding !== null} onOpenChange={(open) => !open && setAdding(null)} meal={adding ?? 'snack'} date={date} />
+      <LogMealSheet meal={logging} onOpenChange={(open) => !open && setLogging(null)} />
     </>
   );
 }

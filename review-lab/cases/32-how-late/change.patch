@@ -1,0 +1,75 @@
+diff --git a/backend/src/scheduler/due-tasks.ts b/backend/src/scheduler/due-tasks.ts
+index 2f6dc27..516844c 100644
+--- a/backend/src/scheduler/due-tasks.ts
++++ b/backend/src/scheduler/due-tasks.ts
+@@ -59,6 +59,15 @@ async function doneState(tx: Tx, task: DueTask, occurrence: Occurrence): Promise
+   return { done: Boolean(row), progress: '' };
+ }
+ 
++/** What a reminder is about: which occurrence had this deadline, whether it's done by now, and how long ago it was due. */
++async function inspect(tx: Tx, task: DueTask, deadline: Date) {
++  const occurrence = occurrenceOf(task, deadline, task.timezone);
++  const { done, progress } = await doneState(tx, task, occurrence);
++  const minutes = Math.max(0, Math.round((Date.now() - deadline.getTime()) / 60_000)) + task.graceMinutes;
++  const ago = minutes < 60 ? `${minutes} minutes ago` : minutes < 120 ? 'over an hour ago' : `${Math.floor(minutes / 60)} hours ago`;
++  return { occurrence, done, progress, ago };
++}
++
+ /** Writes one notification per recipient; the unique index makes a repeat do nothing. */
+ async function notify(
+   tx: Tx,
+@@ -84,8 +93,8 @@ async function notify(
+ }
+ 
+ /** "Due on Mon 10 Nov at 10:00" for occurrences on another day, else "due at 10:00". */
+-function dueText(task: DueTask, occurrence: Occurrence): string {
+-  if (!carriesOver(task)) return `It was due at ${task.dueTime}.`;
++function dueText(task: DueTask, occurrence: Occurrence, ago: string): string {
++  if (!carriesOver(task)) return `It was due at ${task.dueTime}, ${ago}.`;
+   const day = DateTime.fromISO(occurrence.date, { zone: task.timezone }).toFormat('ccc d LLL');
+   return `It was due on ${day} at ${task.dueTime}.`;
+ }
+@@ -172,8 +181,7 @@ export async function checkDueTasks(sql: Sql, batchSize: number, maxLatenessMinu
+         // After an outage, don't send a 07:00 reminder at 15:00.
+         schedulerTasksChecked.inc({ outcome: 'stale' });
+       } else {
+-        const occurrence = occurrenceOf(task, deadline, task.timezone);
+-        const { done, progress } = await doneState(tx, task, occurrence);
++        const { occurrence, done, progress, ago } = await inspect(tx, task, deadline);
+         if (done) {
+           schedulerTasksChecked.inc({ outcome: 'done' });
+         } else {
+@@ -181,8 +189,8 @@ export async function checkDueTasks(sql: Sql, batchSize: number, maxLatenessMinu
+             task.scheduleType === 'weekly_quota'
+               ? `Not done enough yet: ${progress}`
+               : task.assigneeMemberId && !task.assigneeUserId
+-                ? `${task.assigneeName} hasn't done this yet. ${dueText(task, occurrence)}`
+-                : `Not done yet. ${dueText(task, occurrence)}`;
++                ? `${task.assigneeName} hasn't done this yet. ${dueText(task, occurrence, ago)}`
++                : `Not done yet. ${dueText(task, occurrence, ago)}`;
+           await notify(tx, await recipientsOf(tx, task), task, 'task_overdue', occurrence.key, body, notificationIds);
+           schedulerTasksChecked.inc({ outcome: 'notified' });
+         }
+@@ -223,12 +231,10 @@ export async function checkEscalations(sql: Sql, batchSize: number, maxLatenessM
+     const now = Date.now();
+     for (const task of due) {
+       const at = task.nextEscalationAt;
+-      const delay = task.escalateAfterMinutes * 60_000;
+       if ((now - at.getTime()) / 60_000 > maxLatenessMinutes) {
+         schedulerTasksChecked.inc({ outcome: 'escalation_stale' });
+       } else if (task.escalateUserId) {
+-        const occurrence = occurrenceOf(task, new Date(at.getTime() - delay), task.timezone);
+-        const { done, progress } = await doneState(tx, task, occurrence);
++        const { occurrence, done, progress, ago } = await inspect(tx, task, at);
+         if (done) {
+           schedulerTasksChecked.inc({ outcome: 'escalation_done' });
+         } else {
+@@ -236,7 +242,7 @@ export async function checkEscalations(sql: Sql, batchSize: number, maxLatenessM
+           const body =
+             task.scheduleType === 'weekly_quota'
+               ? `Still not done enough: ${progress}`
+-              : `${who} hasn't done this yet. ${dueText(task, occurrence)}`;
++              : `${who} hasn't done this yet. ${dueText(task, occurrence, ago)}`;
+           await notify(tx, [{ userId: task.escalateUserId }], task, 'task_escalated', occurrence.key, body, notificationIds);
+           schedulerTasksChecked.inc({ outcome: 'escalated' });
+         }

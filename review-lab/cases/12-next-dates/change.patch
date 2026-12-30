@@ -1,0 +1,65 @@
+diff --git a/backend/src/api/tasks/tasks.controller.ts b/backend/src/api/tasks/tasks.controller.ts
+index e90745a..fb85cd2 100644
+--- a/backend/src/api/tasks/tasks.controller.ts
++++ b/backend/src/api/tasks/tasks.controller.ts
+@@ -1,7 +1,7 @@
+ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+ import { z } from 'zod';
+ import type { Sql } from '../../db.js';
+-import { addDays, todayIn } from '../../domain/schedule.js';
++import { addDays, todayIn, upcomingDates } from '../../domain/schedule.js';
+ import { removeBillPayment } from '../../domain/money-data.js';
+ import { billFields, createTask, normalizeTask, recomputeTaskTimes, taskFields } from '../../domain/tasks.js';
+ import { SQL } from '../../infra.module.js';
+@@ -16,6 +16,7 @@ import { TasksService } from './tasks.service.js';
+ 
+ const createBody = taskFields.extend({ groupId: z.uuid() });
+ const patchBody = taskFields.partial();
++const previewBody = taskFields.omit({ title: true });
+ const listQuery = z.object({ groupId: z.uuid().optional() });
+ const dateQuery = z.object({ date: isoDate.optional() });
+ // The body is optional: POST with no body means "today".
+@@ -82,6 +83,14 @@ export class TasksController {
+     return { task };
+   }
+ 
++  /** The next dates of a task that isn't saved yet, for the editor. */
++  @Post('tasks/preview')
++  @HttpCode(200)
++  preview(@CurrentUser() user: SessionUser, @Body({ schema: previewBody }) body: z.infer<typeof previewBody>) {
++    const today = todayIn(user.timezone);
++    return { dates: upcomingDates(normalizeTask({ ...body, title: 'Preview' }, today), today, 5) };
++  }
++
+   @Patch('tasks/:id')
+   async update(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: patchBody }) changes: z.infer<typeof patchBody>) {
+     const visible = await this.access.requireTask(user.id, id);
+diff --git a/backend/src/domain/schedule.ts b/backend/src/domain/schedule.ts
+index 84b0f6a..dbff50d 100644
+--- a/backend/src/domain/schedule.ts
++++ b/backend/src/domain/schedule.ts
+@@ -300,6 +300,24 @@ export function scheduledBetween(
+   }
+ }
+ 
++/** The next `count` dates from `from` on, for the preview in the task editor. */
++export function upcomingDates(s: Schedule, from: string, count: number): string[] {
++  if (s.scheduleType !== 'monthly' && s.scheduleType !== 'yearly') {
++    return scheduledBetween(s, from, addDays(from, SEARCH_DAYS)).slice(0, count);
++  }
++  const monthly = s.scheduleType === 'monthly';
++  const first = DateTime.fromISO(from, { zone: 'UTC' }).set({ day: 1, ...(monthly ? {} : { month: s.monthOfYear ?? 1 }) });
++  const step = monthly ? { months: 1 } : { years: 1 };
++  let day = first.set({ day: dayInMonth(s.dayOfMonth, first) });
++  if (isoDate(day) < from) day = day.plus(step);
++  const dates: string[] = [];
++  while (dates.length < count) {
++    dates.push(isoDate(day));
++    day = day.plus(step);
++  }
++  return dates;
++}
++
+ export interface Occurrence {
+   /** Deduplication key: the local date, or the ISO week ('2026-W47') for weekly quotas. */
+   key: string;

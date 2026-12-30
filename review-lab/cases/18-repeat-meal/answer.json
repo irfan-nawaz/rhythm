@@ -1,0 +1,15 @@
+{
+  "title": "Same breakfast as yesterday",
+  "bug": "\"Today\" is the date in UTC, not where the person lives. In India that's still yesterday until 05:30, when people log breakfast.",
+  "effect": "Early in the morning it copies the wrong day into the wrong day.",
+  "severity": "medium",
+  "kind": "dates",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/nutrition/nutrition.controller.ts",
+      "line": 172,
+      "endLine": 172
+    }
+  ]
+}

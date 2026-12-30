@@ -1,0 +1,5 @@
+{
+  "title": "Invite links stop working when their sender leaves",
+  "bug": null,
+  "clean": "Both statements use the transaction, managed members (no account) are skipped, and links to other groups are left alone."
+}

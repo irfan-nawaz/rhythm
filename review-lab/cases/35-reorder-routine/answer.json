@@ -1,0 +1,18 @@
+{
+  "title": "Change the order of exercises in a routine",
+  "bug": "(routine_id, position) is the primary key of routine_exercises (migration 0007). Moving the second exercise to the first place while the first is still there breaks it.",
+  "effect": "Every change of order fails with \"That already exists\".",
+  "severity": "high",
+  "kind": "data",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/fitness/fitness.controller.ts",
+      "line": 431,
+      "endLine": 431
+    }
+  ],
+  "alsoTrue": [
+    "An exercise that's in the routine twice would be moved twice, because the update finds it by exercise_id."
+  ]
+}

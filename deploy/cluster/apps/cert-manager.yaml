@@ -1,0 +1,37 @@
+# cert-manager: gets real HTTPS certificates from Let's Encrypt and renews them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.22.0
+      helm:
+        valuesObject:
+          crds: { enabled: true }
+          # Let's Encrypt looks for a proof in your public DNS. cert-manager
+          # checks first that the proof is there; have it ask AdGuard, because
+          # the firewall lets machines ask no other DNS server.
+          dns01RecursiveNameservers: "192.168.1.11:53"
+          dns01RecursiveNameserversOnly: true
+    - repoURL: https://github.com/irfan-nawaz/rhythm.git
+      targetRevision: main
+      path: deploy/cluster/cert-manager
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    # Some parts wait for others, for example a certificate for cert-manager.
+    # Keep trying until it works.
+    retry:
+      limit: -1
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

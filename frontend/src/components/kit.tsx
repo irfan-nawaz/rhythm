@@ -107,7 +107,8 @@ export function DayPicker({ value, onChange }: { value: number[]; onChange: (day
 export function Sheet({ open, onOpenChange, title, description, children }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-auto bottom-0 max-h-[92dvh] max-w-full translate-y-0 overflow-y-auto rounded-t-3xl rounded-b-none pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:top-[50%] sm:bottom-auto sm:max-w-lg sm:translate-y-[-50%] sm:rounded-3xl">
+      {/* The content is a grid: [&>*]:min-w-0 lets a long line truncate instead of widening the sheet past the screen. */}
+      <DialogContent className="top-auto bottom-0 max-h-[92dvh] max-w-full translate-y-0 overflow-y-auto rounded-t-3xl [&>*]:min-w-0 rounded-b-none pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:top-[50%] sm:bottom-auto sm:max-w-lg sm:translate-y-[-50%] sm:rounded-3xl">
         <DialogHeader className="text-left">
           <DialogTitle className="text-xl font-bold">{title}</DialogTitle>
           <DialogDescription className={description ? undefined : 'sr-only'}>{description ?? title}</DialogDescription>

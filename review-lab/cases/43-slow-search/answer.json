@@ -1,0 +1,15 @@
+{
+  "title": "Stop slow food searches after two seconds",
+  "bug": "`set` without `local` changes the connection, and connections are shared through the pool. The search itself may run on another one, and this one keeps the two-second limit for whatever comes next.",
+  "effect": "Unrelated slow work, such as the year view, is cut off after two seconds at random.",
+  "severity": "high",
+  "kind": "jobs",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/api/nutrition/nutrition.controller.ts",
+      "line": 65,
+      "endLine": 65
+    }
+  ]
+}

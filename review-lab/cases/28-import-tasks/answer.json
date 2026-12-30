@@ -1,0 +1,15 @@
+{
+  "title": "Add many tasks at once",
+  "bug": "The tasks are added through this.sql, the pool, not through the transaction. The transaction is empty, so there's nothing to undo.",
+  "effect": "If the thirtieth task is wrong, the first 29 are added anyway, and sending the list again adds them twice.",
+  "severity": "medium",
+  "kind": "data",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/groups/groups.controller.ts",
+      "line": 172,
+      "endLine": 174
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "title": "Money warnings as loud as escalations",
+  "bug": null,
+  "clean": "money_short is the kind that scheduler/money-check.ts writes, and other kinds keep the normal priority."
+}

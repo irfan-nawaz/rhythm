@@ -1,0 +1,20 @@
+{
+  "title": "Crypto as a kind of account",
+  "bug": "The database has its own list of kinds, a check in migration 0005, and crypto isn't in it. There's no migration to add it.",
+  "effect": "Choosing Crypto and pressing Save gives \"Something went wrong\", every time.",
+  "severity": "high",
+  "kind": "deploy",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/domain/money.ts",
+      "line": 6,
+      "endLine": 6
+    },
+    {
+      "file": "backend/migrations/0005_money.sql",
+      "line": 35,
+      "endLine": 35
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# The one way into the cluster: HTTPS for rhythm.byirfan.com, which arrives
+# through Cloudflare, and for *.lab.byirfan.com, which only you can reach.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: main
+  namespace: gateway
+spec:
+  gatewayClassName: traefik
+  listeners:
+    # 8443 is the port Traefik listens on inside its pod. The load balancer's
+    # address answers on 443 and sends it there.
+    - name: rhythm
+      hostname: rhythm.byirfan.com
+      port: 8443
+      protocol: HTTPS
+      tls:
+        certificateRefs: [{ name: rhythm-tls }]
+      allowedRoutes: { namespaces: { from: All } }
+    - name: lab
+      hostname: "*.lab.byirfan.com"
+      port: 8443
+      protocol: HTTPS
+      tls:
+        certificateRefs: [{ name: lab-tls }]
+      allowedRoutes: { namespaces: { from: All } }

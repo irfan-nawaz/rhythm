@@ -1,0 +1,14 @@
+diff --git a/backend/src/scheduler/goal-adds.ts b/backend/src/scheduler/goal-adds.ts
+index 241d0f5..9e8af44 100644
+--- a/backend/src/scheduler/goal-adds.ts
++++ b/backend/src/scheduler/goal-adds.ts
+@@ -11,7 +11,8 @@ export async function addToGoals(sql: Sql, batchSize: number): Promise<CheckResu
+       from money_goals g join users u on u.id = g.user_id
+       where g.next_add_on <= (now() at time zone u.timezone)::date and g.account_id is null
+       order by g.next_add_on
+-      limit ${batchSize}`;
++      limit ${batchSize}
++      for update of g skip locked`;
+     for (const goal of goals) {
+       const next = DateTime.now().setZone(goal.timezone).startOf('month').plus({ months: 1 }).toISODate();
+       await tx`update money_goals set saved_amount = saved_amount + monthly_add, next_add_on = ${next} where id = ${goal.id}`;

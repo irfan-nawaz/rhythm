@@ -1,0 +1,5 @@
+{
+  "title": "Show who added a recipe",
+  "bug": null,
+  "clean": "(group_id, user_id) is unique in members, so the join never doubles a recipe, and the left joins keep recipes without an author."
+}

@@ -1,0 +1,58 @@
+diff --git a/backend/src/api/notifications/notifications.controller.ts b/backend/src/api/notifications/notifications.controller.ts
+index eac94a4..01f8ac7 100644
+--- a/backend/src/api/notifications/notifications.controller.ts
++++ b/backend/src/api/notifications/notifications.controller.ts
+@@ -95,7 +95,7 @@ export class NotificationsController {
+       update notifications set status = 'queued', error = null
+       where id = ${id} and user_id = ${user.id} and status = 'failed' returning id`;
+     if (!row) throw notFound('Failed notification');
+-    await this.queue.enqueueNotification(id).catch(() => undefined); // the sweep picks it up
++    await this.queue.requeueNotification(id);
+     return { ok: true };
+   }
+ 
+diff --git a/backend/src/infra.module.ts b/backend/src/infra.module.ts
+index 734e37b..924dc28 100644
+--- a/backend/src/infra.module.ts
++++ b/backend/src/infra.module.ts
+@@ -2,7 +2,7 @@ import { Global, Injectable, Module, type OnApplicationShutdown } from '@nestjs/
+ import { cached, cacheClient, closeCache, invalidate } from './cache.js';
+ import { closeDb, sql } from './db.js';
+ import { closePublisher } from './events.js';
+-import { closeQueue, enqueueNotification } from './queue.js';
++import { closeQueue, enqueueNotification, requeueNotification } from './queue.js';
+ 
+ // Shared infrastructure for all three processes (API, worker, scheduler):
+ // the Postgres pool, the cache and the job queue, plus closing them on shutdown.
+@@ -29,6 +29,10 @@ export class QueueService {
+   enqueueNotification(notificationId: string, delayMs = 0): Promise<void> {
+     return enqueueNotification(notificationId, delayMs);
+   }
++
++  requeueNotification(notificationId: string): Promise<void> {
++    return requeueNotification(notificationId);
++  }
+ }
+ 
+ @Injectable()
+diff --git a/backend/src/queue.ts b/backend/src/queue.ts
+index a9deb3a..ff11376 100644
+--- a/backend/src/queue.ts
++++ b/backend/src/queue.ts
+@@ -40,6 +40,16 @@ export async function enqueueNotification(notificationId: string, delayMs = 0):
+   await notificationsQueue().add('deliver', { notificationId }, { jobId: notificationId, ...(delayMs > 0 ? { delay: delayMs } : {}) });
+ }
+ 
++/**
++ * Queues a notification that failed for good once more. The old job is kept for
++ * a week under the same id, and adding an id that exists does nothing, so it has
++ * to go first.
++ */
++export async function requeueNotification(notificationId: string): Promise<void> {
++  await notificationsQueue().remove(notificationId);
++  await enqueueNotification(notificationId);
++}
++
+ export async function closeQueue(): Promise<void> {
+   await queue?.close();
+ }

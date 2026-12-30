@@ -1,0 +1,35 @@
+# MetalLB: the load balancer. It gives the gateway its address, 10.10.20.200,
+# and moves it to the other node when one fails.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: metallb
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://metallb.github.io/metallb
+      chart: metallb
+      targetRevision: 0.16.2
+      helm:
+        # Only the simple "layer 2" mode is used here, so leave out the routing daemon.
+        valuesObject:
+          speaker: { frr: { enabled: false } }
+          frrk8s: { enabled: false }
+    - repoURL: https://github.com/irfan-nawaz/rhythm.git
+      targetRevision: main
+      path: deploy/cluster/metallb
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: metallb-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    # Some parts wait for others, for example a certificate for cert-manager.
+    # Keep trying until it works.
+    retry:
+      limit: -1
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

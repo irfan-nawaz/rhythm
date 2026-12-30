@@ -1,0 +1,36 @@
+diff --git a/backend/src/api/nutrition/nutrition.controller.ts b/backend/src/api/nutrition/nutrition.controller.ts
+index aa56d57..479bc70 100644
+--- a/backend/src/api/nutrition/nutrition.controller.ts
++++ b/backend/src/api/nutrition/nutrition.controller.ts
+@@ -31,6 +31,8 @@ const entryBody = z.object({
+   quantityG: z.number().positive().max(5000),
+ });
+ 
++const repeatBody = z.object({ meal: z.enum(['breakfast', 'lunch', 'dinner', 'snack']) });
++
+ const searchQuery = z.object({
+   q: z.string().trim().max(80).default(''),
+   limit: z.coerce.number().int().min(1).max(50).default(20),
+@@ -164,6 +166,22 @@ export class NutritionController {
+     return { entry, ticked: ticked.map(({ taskId, title }) => ({ taskId, title })) };
+   }
+ 
++  /** "Same breakfast as yesterday": copies a meal from yesterday's log into today's. */
++  @Post('nutrition/repeat')
++  async repeat(@CurrentUser() user: SessionUser, @Body({ schema: repeatBody }) body: z.infer<typeof repeatBody>) {
++    const today = new Date().toISOString().slice(0, 10);
++    const copied = await this.sql`
++      insert into food_entries (user_id, food_id, food_name, eaten_on, meal, quantity_g, servings, kcal, protein_g, carbs_g, fat_g, recipe_id)
++      select user_id, food_id, food_name, ${today}::date, meal, quantity_g, servings, kcal, protein_g, carbs_g, fat_g, recipe_id
++      from food_entries
++      where user_id = ${user.id} and meal = ${body.meal} and eaten_on = ${addDays(today, -1)}
++      returning id`;
++    if (copied.length === 0) throw badRequest('Nothing was logged for that meal yesterday');
++    const ticked = await autoComplete(this.sql, user.id, body.meal, today);
++    for (const t of ticked) void this.live.publishToGroup(t.groupId, { type: 'task.changed', taskId: t.taskId });
++    return { copied: copied.length, ticked: ticked.map(({ taskId, title }) => ({ taskId, title })) };
++  }
++
+   @Delete('nutrition/entries/:id')
+   @HttpCode(204)
+   async deleteEntry(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {

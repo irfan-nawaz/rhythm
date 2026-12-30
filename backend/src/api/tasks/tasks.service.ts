@@ -29,6 +29,8 @@ interface TodayRow extends Schedule {
   scheduleType: ScheduleType;
   notify: boolean;
   autoComplete: AutoComplete | null;
+  /** A bill's amount; ticking it off records the expense. */
+  amount: number | null;
   createdAt: Date;
   groupName: string;
   groupKind: 'personal' | 'shared';
@@ -54,7 +56,7 @@ export class TasksService {
     return this.sql<TodayRow[]>`
       select t.id, t.group_id, t.title, t.emoji, t.notes, t.schedule_type, t.days_of_week, t.due_time,
              t.times_per_week, t.start_date, t.interval_days, t.day_of_month, t.month_of_year,
-             t.grace_minutes, t.notify, t.auto_complete, t.created_at,
+             t.grace_minutes, t.notify, t.auto_complete, t.amount, t.created_at,
              g.name as group_name, g.kind as group_kind, g.timezone,
              t.assignee_member_id, m.name as assignee_name, m.user_id as assignee_user_id
       from tasks t
@@ -122,7 +124,10 @@ export class TasksService {
         scheduleType: t.scheduleType,
         dueTime: t.dueTime,
         autoComplete: t.autoComplete,
+        amount: t.amount,
         assigneeName: t.assigneeUserId === user.id ? null : t.assigneeName,
+        // Someone else with their own account: visible only because you asked to be told if it's late.
+        watching: t.assigneeUserId !== null && t.assigneeUserId !== user.id,
       };
       const timeStatus = (on: DateTime): Status =>
         now > deadlineAt(t, on).toMillis() ? 'overdue' : now > dueAt(t, on).toMillis() ? 'due' : 'pending';

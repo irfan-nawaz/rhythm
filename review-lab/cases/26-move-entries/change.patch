@@ -1,0 +1,32 @@
+diff --git a/backend/src/api/money/money.controller.ts b/backend/src/api/money/money.controller.ts
+index 39f971b..d0f6220 100644
+--- a/backend/src/api/money/money.controller.ts
++++ b/backend/src/api/money/money.controller.ts
+@@ -79,6 +79,8 @@ const matchingCategory = (e: { kind?: string; category?: string }) =>
+ const entryBody = entryFields.refine(matchingCategory, 'That category is for the other kind of entry');
+ const entryPatch = entryFields.partial().refine(matchingCategory, 'That category is for the other kind of entry');
+ 
++const moveBody = z.object({ ids: z.array(uuid).min(1).max(200), accountId: uuid.nullable() });
++
+ const budgetBody = z.object({ monthlyLimit: amount.nullable() });
+ 
+ const percent = z.number().int().min(0).max(100).nullable();
+@@ -398,6 +400,18 @@ export class MoneyController {
+     return { entry };
+   }
+ 
++  /** "These were all paid from the joint account": moves several entries in one go. */
++  @Post('entries/move')
++  @HttpCode(200)
++  async moveEntries(@CurrentUser() user: SessionUser, @Body({ schema: moveBody }) body: z.infer<typeof moveBody>) {
++    const moved = await this.sql`
++      update money_entries set account_id = ${body.accountId}
++      where id in ${this.sql(body.ids)} and user_id = ${user.id}
++      returning id`;
++    this.changed(user.id);
++    return { moved: moved.length };
++  }
++
+   @Delete('entries/:id')
+   @HttpCode(204)
+   async deleteEntry(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {

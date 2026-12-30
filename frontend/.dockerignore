@@ -1,0 +1,12 @@
+# .env.local would be copied by "COPY . ." and override the build's settings.
+.env
+.env.*
+node_modules
+.next
+out
+coverage
+*.tsbuildinfo
+Dockerfile
+.dockerignore
+.DS_Store
+*.log

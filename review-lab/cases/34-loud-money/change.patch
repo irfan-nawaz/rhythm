@@ -1,0 +1,39 @@
+diff --git a/backend/src/ntfy.ts b/backend/src/ntfy.ts
+index fe199bc..08befca 100644
+--- a/backend/src/ntfy.ts
++++ b/backend/src/ntfy.ts
+@@ -56,6 +56,9 @@ export function actionLinks(token: string, labels: ActionLinks['labels']): Actio
+   return { done: `${base}/done`, snooze: `${base}/snooze`, labels };
+ }
+ 
++/** The ones that should get through: someone's tablet not taken, and money running short before a bill. */
++const URGENT = new Set(['task_escalated', 'money_short']);
++
+ /** The JSON message ntfy publishes (https://docs.ntfy.sh/publish/#publish-as-json). */
+ export function ntfyPayload(topic: string, message: NtfyMessage, links?: ActionLinks) {
+   return {
+@@ -66,8 +69,7 @@ export function ntfyPayload(topic: string, message: NtfyMessage, links?: ActionL
+     // A retried delivery replaces the first notification instead of adding a
+     // second one, like the push tag (Android and the web app; iPhones ignore it).
+     sequence_id: message.id,
+-    // "Papa hasn't taken his tablet" is the one that should get through.
+-    ...(message.kind === 'task_escalated' && { priority: 4 }),
++    ...(URGENT.has(message.kind) && { priority: 4 }),
+     ...(links && {
+       actions: [
+         { action: 'http', label: links.labels.done, url: links.done, method: 'POST', clear: true },
+diff --git a/backend/test/ntfy.test.ts b/backend/test/ntfy.test.ts
+index 197f85e..fd087b1 100644
+--- a/backend/test/ntfy.test.ts
++++ b/backend/test/ntfy.test.ts
+@@ -56,8 +56,9 @@ describe('ntfyPayload', () => {
+     assert.equal('actions' in payload, false);
+   });
+ 
+-  it('raises the priority of escalations only', () => {
++  it('raises the priority of escalations and of money running short', () => {
+     assert.equal(ntfyPayload('t', { ...reminder, kind: 'task_escalated' }).priority, 4);
++    assert.equal(ntfyPayload('t', { ...reminder, kind: 'money_short' }).priority, 4);
+     assert.equal('priority' in ntfyPayload('t', reminder), false);
+   });
+ });

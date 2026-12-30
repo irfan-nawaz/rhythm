@@ -1,0 +1,39 @@
+diff --git a/backend/src/api/live/live.ts b/backend/src/api/live/live.ts
+index 572d515..e0eb5e3 100644
+--- a/backend/src/api/live/live.ts
++++ b/backend/src/api/live/live.ts
+@@ -1,5 +1,5 @@
+ import { Controller, Inject, Injectable, Sse, type MessageEvent, type OnModuleInit } from '@nestjs/common';
+-import { finalize, interval, map, merge, Observable, of, Subject } from 'rxjs';
++import { finalize, interval, map, merge, Observable, of, Subject, takeUntil, timer } from 'rxjs';
+ import type { Sql } from '../../db.js';
+ import { publishToUsers, subscribeToAllUsers, type LiveEvent } from '../../events.js';
+ import { SQL } from '../../infra.module.js';
+@@ -12,6 +12,9 @@ import type { SessionUser } from '../common/session.js';
+ // load balancers (Cloudflare closes connections idle for 100 s).
+ const HEARTBEAT_MS = 25_000;
+ 
++/** About an hour: 55 to 65 minutes, so that connections opened together don't end together. */
++const connectionLife = () => (55 + Math.random() * 10) * 60_000;
++
+ @Injectable()
+ export class LiveService implements OnModuleInit {
+   private readonly streams = new Map<string, Set<Subject<MessageEvent>>>();
+@@ -25,7 +28,8 @@ export class LiveService implements OnModuleInit {
+     });
+   }
+ 
+-  open(userId: string): Observable<MessageEvent> {
++  /** The stream ends after `lifeMs`; EventSource reconnects by itself, to any replica. */
++  open(userId: string, lifeMs = connectionLife()): Observable<MessageEvent> {
+     const stream = new Subject<MessageEvent>();
+     if (!this.streams.has(userId)) this.streams.set(userId, new Set());
+     this.streams.get(userId)!.add(stream);
+@@ -33,6 +37,7 @@ export class LiveService implements OnModuleInit {
+ 
+     const heartbeat = interval(HEARTBEAT_MS).pipe(map((): MessageEvent => ({ type: 'ping', data: '' })));
+     return merge(of<MessageEvent>({ type: 'ready', data: {} }), stream, heartbeat).pipe(
++      takeUntil(timer(lifeMs)),
+       finalize(() => {
+         this.streams.get(userId)?.delete(stream);
+         if (this.streams.get(userId)?.size === 0) this.streams.delete(userId);

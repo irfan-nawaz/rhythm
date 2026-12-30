@@ -1,0 +1,61 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index d907e48..7649f1e 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -1,4 +1,5 @@
+-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
++import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
++import type { FastifyReply } from 'fastify';
+ import { z } from 'zod';
+ import type { Sql } from '../../db.js';
+ import { isValidTimezone, todayIn } from '../../domain/schedule.js';
+@@ -9,7 +10,7 @@ import { AccessService } from '../common/access.service.js';
+ import { CurrentUser } from '../common/auth.js';
+ import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+ import type { SessionUser } from '../common/session.js';
+-import { uuid } from '../common/validation.js';
++import { realDate, uuid } from '../common/validation.js';
+ import { LiveService } from '../live/live.js';
+ 
+ const groupBody = z.object({
+@@ -35,6 +36,11 @@ const memberPatch = z.object({
+ 
+ const starterBody = z.object({ pack: z.enum(['personal', 'home']) });
+ 
++const exportQuery = z.object({ from: realDate, to: realDate }).refine((q) => q.from <= q.to, '`from` must not be after `to`');
++
++/** One CSV cell: quoted, and never taken for a formula by a spreadsheet. */
++const cell = (value: string | null) => `"${(value ?? '').replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
++
+ @Controller('api/groups')
+ export class GroupsController {
+   constructor(
+@@ -83,6 +89,28 @@ export class GroupsController {
+     };
+   }
+ 
++  /** Everything ticked off between two days, both included, as CSV. */
++  @Get(':id/export')
++  async export(
++    @CurrentUser() user: SessionUser,
++    @Param('id', { schema: uuid }) id: string,
++    @Query({ schema: exportQuery }) query: z.infer<typeof exportQuery>,
++    @Res({ passthrough: true }) reply: FastifyReply,
++  ) {
++    const group = await this.access.requireMember(user.id, id);
++    const rows = await this.sql<{ day: string; title: string; doneBy: string | null }[]>`
++      select (c.completed_at at time zone ${group.timezone})::date as day, t.title, coalesce(m.name, u.name) as done_by
++      from task_completions c
++      join tasks t on t.id = c.task_id
++      left join users u on u.id = c.completed_by
++      left join members m on m.group_id = t.group_id and m.user_id = c.completed_by
++      where t.group_id = ${id}
++        and c.completed_at between ${query.from} and ${query.to}
++      order by c.completed_at`;
++    void reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="rhythm.csv"');
++    return ['"Day","Task","Done by"', ...rows.map((r) => [r.day, r.title, r.doneBy].map(cell).join(','))].join('\r\n');
++  }
++
+   @Patch(':id')
+   async update(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: groupPatch }) body: Partial<GroupBody>) {
+     const me = await this.access.requireMember(user.id, id, ['owner', 'admin']);

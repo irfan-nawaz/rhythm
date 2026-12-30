@@ -1,0 +1,37 @@
+diff --git a/backend/src/api/fitness/fitness.controller.ts b/backend/src/api/fitness/fitness.controller.ts
+index e874f23..9071ee7 100644
+--- a/backend/src/api/fitness/fitness.controller.ts
++++ b/backend/src/api/fitness/fitness.controller.ts
+@@ -136,19 +136,16 @@ export class FitnessController {
+     return exercise;
+   }
+ 
+-  /** The catalog is the same for everyone and rarely changes, so it's cached for an hour. */
++  /** The person's own exercises and the catalog, cached for an hour. Adding one clears it. */
+   @Get('exercises')
+   async exercises(@CurrentUser() user: SessionUser, @Query({ schema: searchQuery }) query: z.infer<typeof searchQuery>) {
+-    const catalog = await this.cache.cached<Exercise[]>('exercises:catalog', 3600, () =>
++    const all = await this.cache.cached<Exercise[]>('exercises:catalog', 3600, () =>
+       this.sql<Exercise[]>`
+-        select id, name, muscle_group, equipment, kind, false as custom
+-        from exercises where owner_user_id is null order by muscle_group, name`,
++        select id, name, muscle_group, equipment, kind, owner_user_id is not null as custom
++        from exercises where owner_user_id is null or owner_user_id = ${user.id}
++        order by (owner_user_id is not null) desc, case when owner_user_id is null then muscle_group end, name`,
+     );
+-    const mine = await this.sql<Exercise[]>`
+-      select id, name, muscle_group, equipment, kind, true as custom
+-      from exercises where owner_user_id = ${user.id} order by name`;
+     const needle = query.q?.trim().toLowerCase();
+-    const all = [...mine, ...catalog];
+     const exercises = needle
+       ? all.filter((e) => e.name.toLowerCase().includes(needle) || e.muscleGroup.toLowerCase().includes(needle))
+       : all;
+@@ -161,6 +158,7 @@ export class FitnessController {
+       insert into exercises (owner_user_id, name, muscle_group, equipment, kind)
+       values (${user.id}, ${body.name}, ${body.muscleGroup}, ${body.equipment}, ${body.kind})
+       returning id, name, muscle_group, equipment, kind, true as custom`;
++    await this.cache.invalidate('exercises:catalog');
+     return { exercise };
+   }
+ 

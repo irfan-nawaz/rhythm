@@ -1,0 +1,15 @@
+{
+  "title": "Change your password",
+  "bug": "The other sessions are deleted from the database, but each one is also in the cache for five minutes (session:<id>, see resolveSession) and stays there.",
+  "effect": "A device that was signed out keeps working for up to five more minutes, which is exactly when it matters.",
+  "severity": "high",
+  "kind": "security",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/me/me.controller.ts",
+      "line": 88,
+      "endLine": 88
+    }
+  ]
+}

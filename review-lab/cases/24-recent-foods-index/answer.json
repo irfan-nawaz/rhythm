@@ -1,0 +1,5 @@
+{
+  "title": "Make \"recent foods\" quick again",
+  "bug": null,
+  "clean": "A plain index is the right choice here: a concurrent one fails inside a transaction, the table is small, and the short wait is said out loud."
+}

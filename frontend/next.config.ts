@@ -18,11 +18,15 @@ const nextConfig: NextConfig = {
 
   // Browsers call /api/* on the same origin as the pages, so the session
   // cookie needs no cross-site settings. In production the load balancer
-  // should send /api/* straight to the API; this rewrite is the fallback that
+  // should send these straight to the API; the rewrites are the fallback that
   // makes local development work, with Next.js proxying the request.
-  // Note: rewrites are resolved when the app is built.
+  // Note: they're resolved when the app is built.
   async rewrites() {
-    return [{ source: '/api/:path*', destination: `${apiUrl}/api/:path*` }];
+    return [
+      { source: '/api/:path*', destination: `${apiUrl}/api/:path*` },
+      // Where other AI apps look for how to sign in (backend/src/api/connect).
+      { source: '/.well-known/:path(oauth-.*)', destination: `${apiUrl}/.well-known/:path` },
+    ];
   },
 
   async headers() {

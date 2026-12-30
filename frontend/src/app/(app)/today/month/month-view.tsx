@@ -8,6 +8,7 @@ import { ErrorNote, Loading } from '@/components/kit';
 import { useMe } from '@/components/me';
 import { errorMessage, type CalendarResponse, type CalendarTask } from '@/lib/api';
 import { addMonths, formatDay, formatDayMonth, formatMonth, monthEnd, monthStart, nowIn, weekdayNames, weekdayOf } from '@/lib/time';
+import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
 type Dated = CalendarResponse['dated'][number];
@@ -123,6 +124,7 @@ export function MonthView({ date }: { date: string | null }) {
 /** Bills, birthdays and one-offs in date order, with whether they were done. Shared with the year view. */
 export function DatedList({ title, empty, items, tasks, today }: { title: string; empty: string; items: Dated[]; tasks: Map<string, CalendarTask>; today: string }) {
   const locale = useLocale();
+  const me = useMe();
   return (
     <section aria-labelledby="dated" className="mt-10">
       <h2 id="dated" className="mb-2 font-bold">
@@ -145,8 +147,10 @@ export function DatedList({ title, empty, items, tasks, today }: { title: string
                     {task.emoji ? <span aria-hidden>{task.emoji} </span> : null}
                     {task.title}
                   </span>
-                  {task.assigneeName || task.groupKind === 'shared' ? (
-                    <span className="block truncate text-sm text-muted-foreground">{[task.assigneeName, task.groupKind === 'shared' ? task.groupName : null].filter(Boolean).join(', ')}</span>
+                  {task.amount || task.assigneeName || task.groupKind === 'shared' ? (
+                    <span className="block truncate text-sm text-muted-foreground">
+                      {[task.amount ? formatMoney(task.amount, me.currency ?? 'INR', locale) : null, task.assigneeName, task.groupKind === 'shared' ? task.groupName : null].filter(Boolean).join(', ')}
+                    </span>
                   ) : null}
                 </span>
                 <StateText state={d.state} overdue={d.date < today} />

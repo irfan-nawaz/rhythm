@@ -1,0 +1,39 @@
+diff --git a/backend/src/scheduler/due-tasks.ts b/backend/src/scheduler/due-tasks.ts
+index 2f6dc27..9a2c268 100644
+--- a/backend/src/scheduler/due-tasks.ts
++++ b/backend/src/scheduler/due-tasks.ts
+@@ -268,6 +268,13 @@ export async function findStuckNotifications(sql: Sql): Promise<string[]> {
+   return rows.map((row) => row.id);
+ }
+ 
++/** The page shows the latest 30, so a week is plenty. */
++export async function deleteOldNotifications(sql: Sql): Promise<number> {
++  const rows = await sql`
++    delete from notifications where status <> 'queued' and created_at < now() - interval '7 days' returning id`;
++  return rows.length;
++}
++
+ export async function deleteExpiredSessions(sql: Sql): Promise<number> {
+   const rows = await sql`delete from sessions where expires_at < now() returning id`;
+   return rows.length;
+diff --git a/backend/src/scheduler/scheduler.service.ts b/backend/src/scheduler/scheduler.service.ts
+index ed127ce..018f221 100644
+--- a/backend/src/scheduler/scheduler.service.ts
++++ b/backend/src/scheduler/scheduler.service.ts
+@@ -9,6 +9,7 @@ import {
+   checkDueTasks,
+   checkEscalations,
+   deleteExpiredSessions,
++  deleteOldNotifications,
+   findStuckNotifications,
+   type CheckResult,
+ } from './due-tasks.js';
+@@ -89,6 +90,8 @@ export class SchedulerService implements OnApplicationBootstrap, BeforeApplicati
+         const removed = await deleteExpiredSessions(this.sql);
+         this.lastCleanup = Date.now();
+         if (removed > 0) logger.info({ removed }, 'deleted expired sessions');
++        const old = await deleteOldNotifications(this.sql);
++        if (old > 0) logger.info({ removed: old }, 'deleted old notifications');
+       }
+       if (checked > 0) logger.info({ checked, notified }, 'checked task deadlines');
+     } catch (err) {

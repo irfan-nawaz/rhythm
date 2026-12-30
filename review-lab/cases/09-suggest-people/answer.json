@@ -1,0 +1,15 @@
+{
+  "title": "Suggest people you already know",
+  "bug": "members.user_id is null for managed members, such as children. In SQL, `x not in (…, null)` is never true.",
+  "effect": "In any group with a child in it, the list of suggestions is always empty.",
+  "severity": "medium",
+  "kind": "data",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/api/groups/groups.controller.ts",
+      "line": 96,
+      "endLine": 96
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "title": "Which version is running",
+  "bug": null,
+  "clean": "It's public with a reason, as the rules ask, says nothing private, has a harmless default, and is in .env.example. Production runs fine without it, so it doesn't belong in the required list."
+}

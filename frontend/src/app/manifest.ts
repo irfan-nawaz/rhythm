@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Rhythm',
     short_name: 'Rhythm',
     description: 'Daily routines, chores, workouts and meals for you and your family.',
-    start_url: '/today',
+    start_url: '/home',
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#ffffff',

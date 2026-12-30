@@ -1,0 +1,15 @@
+{
+  "title": "One query for the exercise list",
+  "bug": "The cached list now includes the person's own exercises, but it's still stored under one key for everyone.",
+  "effect": "Whoever opens the picker first decides what everyone sees for an hour: their private exercises, and not your own.",
+  "severity": "high",
+  "kind": "security",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/fitness/fitness.controller.ts",
+      "line": 142,
+      "endLine": 142
+    }
+  ]
+}

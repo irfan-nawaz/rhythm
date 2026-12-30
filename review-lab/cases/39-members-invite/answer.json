@@ -1,0 +1,25 @@
+{
+  "title": "Let everyone in the group send invites",
+  "bug": "A plain member can ask for a link with role 'admin'. Nothing checks that they're allowed to give away more than they have.",
+  "effect": "Any member can make themselves an admin: create an admin link, open it with a second account.",
+  "severity": "high",
+  "kind": "security",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/invites/invites.controller.ts",
+      "line": 71,
+      "endLine": 71
+    },
+    {
+      "file": "backend/src/api/invites/invites.controller.ts",
+      "line": 27,
+      "endLine": 27
+    },
+    {
+      "file": "backend/src/api/invites/invites.controller.ts",
+      "line": 68,
+      "endLine": 68
+    }
+  ]
+}

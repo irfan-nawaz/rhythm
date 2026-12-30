@@ -1,0 +1,64 @@
+diff --git a/backend/src/domain/money.ts b/backend/src/domain/money.ts
+index b70ca86..c52e39f 100644
+--- a/backend/src/domain/money.ts
++++ b/backend/src/domain/money.ts
+@@ -3,7 +3,7 @@ import { addDays, carriesOver, latestOccurrence, openOccurrence, scheduledBetwee
+ // Money: the rules, as pure functions so they're unit tested without a
+ // database (test/money.test.ts). Loading the numbers is in money-data.ts.
+ 
+-export const ACCOUNT_KINDS = ['bank', 'cash', 'deposit', 'stocks', 'funds', 'retirement', 'gold', 'property', 'other'] as const;
++export const ACCOUNT_KINDS = ['bank', 'cash', 'deposit', 'stocks', 'funds', 'retirement', 'gold', 'crypto', 'property', 'other'] as const;
+ export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+ 
+ /** How the money is invested, for the target mix. */
+@@ -19,11 +19,12 @@ export const DEFAULT_CLASS: Record<AccountKind, AssetClass> = {
+   funds: 'equity',
+   retirement: 'debt',
+   gold: 'gold',
++  crypto: 'other',
+   property: 'other',
+   other: 'other',
+ };
+ export const SPENDABLE_KINDS: readonly AccountKind[] = ['bank', 'cash'];
+-/** Money you could reach within days in an emergency: not retirement, property or markets. */
++/** Money you could reach within days in an emergency: not retirement, property, crypto or markets. */
+ export const EMERGENCY_KINDS: readonly AccountKind[] = ['bank', 'cash', 'deposit'];
+ 
+ export const EXPENSE_CATEGORIES = [
+diff --git a/frontend/messages/en.json b/frontend/messages/en.json
+index f8cdc6c..620ce8f 100644
+--- a/frontend/messages/en.json
++++ b/frontend/messages/en.json
+@@ -1050,6 +1050,7 @@
+       "stocks": "Stocks",
+       "funds": "Mutual funds",
+       "retirement": "PPF, EPF or pension",
++      "crypto": "Crypto",
+       "gold": "Gold",
+       "property": "Property",
+       "other": "Other"
+diff --git a/frontend/src/lib/api.ts b/frontend/src/lib/api.ts
+index 6979aa4..cbc75df 100644
+--- a/frontend/src/lib/api.ts
++++ b/frontend/src/lib/api.ts
+@@ -384,7 +384,7 @@ export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+ export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
+ export type MoneyCategory = ExpenseCategory | IncomeCategory;
+ 
+-export const ACCOUNT_KINDS = ['bank', 'cash', 'deposit', 'stocks', 'funds', 'retirement', 'gold', 'property', 'other'] as const;
++export const ACCOUNT_KINDS = ['bank', 'cash', 'deposit', 'stocks', 'funds', 'retirement', 'gold', 'crypto', 'property', 'other'] as const;
+ export type AccountKind = (typeof ACCOUNT_KINDS)[number];
+ export const ASSET_CLASSES = ['cash', 'debt', 'equity', 'gold', 'other'] as const;
+ export type AssetClass = (typeof ASSET_CLASSES)[number];
+diff --git a/frontend/src/lib/money.ts b/frontend/src/lib/money.ts
+index 03b612a..426fef5 100644
+--- a/frontend/src/lib/money.ts
++++ b/frontend/src/lib/money.ts
+@@ -72,6 +72,7 @@ export const DEFAULT_CLASS: Record<AccountKind, AssetClass> = {
+   funds: 'equity',
+   retirement: 'debt',
+   gold: 'gold',
++  crypto: 'other',
+   property: 'other',
+   other: 'other',
+ };

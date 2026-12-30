@@ -1,0 +1,15 @@
+{
+  "title": "What went out of each account this month",
+  "bug": "Joining both entries and balances pairs every expense with every balance update, so the sum counts each expense once per update.",
+  "effect": "An account whose balance was typed in four times shows four times what was spent.",
+  "severity": "high",
+  "kind": "data",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/money/money.controller.ts",
+      "line": 275,
+      "endLine": 278
+    }
+  ]
+}

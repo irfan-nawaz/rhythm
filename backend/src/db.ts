@@ -21,6 +21,14 @@ export const sql = postgres(config.DATABASE_URL, {
       serialize: (value: string) => value,
       parse: (value: string) => value,
     },
+    // NUMERIC (money amounts) as numbers. Exact in the database; JavaScript
+    // numbers are exact to the paisa or cent for any realistic amount.
+    numeric: {
+      to: 1700,
+      from: [1700],
+      serialize: (value: number) => String(value),
+      parse: (value: string) => Number(value),
+    },
   },
   // Shows up in pg_stat_activity, so you can see which service holds connections.
   connection: { application_name: `rhythm-${config.serviceName}` },

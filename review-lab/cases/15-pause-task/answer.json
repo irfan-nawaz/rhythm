@@ -1,0 +1,5 @@
+{
+  "title": "Pause a task",
+  "bug": null,
+  "clean": "Access goes through requireTask, the reminder times are worked out again, and the live event is sent."
+}

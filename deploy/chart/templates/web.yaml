@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: {{- include "rhythm.selector" "web" | nindent 4 }}
+spec:
+  # No "replicas" here: the HorizontalPodAutoscaler below sets it.
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "rhythm.selector" "web" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "rhythm.selector" "web" | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "rhythm.podSecurity" . | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      {{- include "rhythm.spread" "web" | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "rhythm.webImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            # Pages ask the API who is signed in, inside the cluster.
+            - { name: API_INTERNAL_URL, value: "http://api:4000" }
+          ports:
+            - { name: http, containerPort: 3000 }
+          # Next.js stops the moment it is told to. Wait until the gateway has
+          # stopped sending requests here first.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          resources: {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext: {{- include "rhythm.containerSecurity" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels: {{- include "rhythm.selector" "web" | nindent 4 }}
+spec:
+  selector: {{- include "rhythm.selector" "web" | nindent 4 }}
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+  labels: {{- include "rhythm.selector" "web" | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: web }
+  minReplicas: {{ .Values.web.replicas.min }}
+  maxReplicas: {{ .Values.web.replicas.max }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 200 }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  labels: {{- include "rhythm.selector" "web" | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "rhythm.selector" "web" | nindent 6 }}

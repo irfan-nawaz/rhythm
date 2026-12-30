@@ -1,0 +1,15 @@
+{
+  "title": "Allow longer recipe titles",
+  "bug": "It edits a migration that has already run. The runner remembers files by name and skips this one, so existing databases keep the limit of 80. Only new, empty databases get 120.",
+  "effect": "It works on a fresh database and in tests, and gives an error for long titles in production.",
+  "severity": "high",
+  "kind": "deploy",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/migrations/0006_kitchen.sql",
+      "line": 9,
+      "endLine": 9
+    }
+  ]
+}

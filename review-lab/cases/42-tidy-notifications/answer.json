@@ -1,0 +1,15 @@
+{
+  "title": "Delete old notifications",
+  "bug": "The rows are also the memory of what was already sent. Warnings about old balances and budgets go out once a month because the row for that month exists (its occurrence_key); after a week it's gone.",
+  "effect": "Once-a-month warnings come back every week.",
+  "severity": "medium",
+  "kind": "data",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/scheduler/due-tasks.ts",
+      "line": 274,
+      "endLine": 274
+    }
+  ]
+}

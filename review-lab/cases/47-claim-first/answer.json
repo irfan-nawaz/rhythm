@@ -1,0 +1,20 @@
+{
+  "title": "Never send the same reminder twice",
+  "bug": "When every channel fails, the function throws so that BullMQ tries again after 10 seconds. But the claim is still there, so the second try stops with 'already_processed' and counts as done.",
+  "effect": "Retries no longer work: if the mail server is down for a moment, the reminder is lost.",
+  "severity": "high",
+  "kind": "jobs",
+  "needs": "elsewhere",
+  "where": [
+    {
+      "file": "backend/src/worker/delivery.service.ts",
+      "line": 62,
+      "endLine": 66
+    },
+    {
+      "file": "backend/src/worker/delivery.service.ts",
+      "line": 166,
+      "endLine": 166
+    }
+  ]
+}

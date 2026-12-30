@@ -1,0 +1,34 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index d907e48..772faab 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -35,6 +35,8 @@ const memberPatch = z.object({
+ 
+ const starterBody = z.object({ pack: z.enum(['personal', 'home']) });
+ 
++const importBody = z.object({ tasks: z.array(taskFields.omit({ assigneeMemberId: true, escalateMemberId: true })).min(1).max(100) });
++
+ @Controller('api/groups')
+ export class GroupsController {
+   constructor(
+@@ -162,6 +164,20 @@ export class GroupsController {
+     await this.sql`delete from members where id = ${memberId}`;
+   }
+ 
++  /** Adds a list of tasks, or none of them if one isn't right. */
++  @Post(':id/tasks/import')
++  async importTasks(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: importBody }) body: z.infer<typeof importBody>) {
++    const me = await this.access.requireMember(user.id, id);
++    const today = todayIn(me.timezone);
++    await this.sql.begin(async () => {
++      for (const task of body.tasks) {
++        await createTask(this.sql, id, me.timezone, user.id, normalizeTask(task, today));
++      }
++    });
++    void this.live.publishToGroup(id, { type: 'task.changed' });
++    return { added: body.tasks.length };
++  }
++
+   /** Adds a ready-made routine, skipping tasks that already exist by title. */
+   @Post(':id/starter')
+   async addStarter(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: starterBody }) body: z.infer<typeof starterBody>) {

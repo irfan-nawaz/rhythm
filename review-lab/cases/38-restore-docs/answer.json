@@ -1,0 +1,5 @@
+{
+  "title": "Write down what happens after restoring a backup",
+  "bug": null,
+  "clean": "Documentation only, and what it says matches the code: migrations are idempotent, sessions are in Postgres and cached for five minutes, and the worker answers \"missing\" for a row that is gone."
+}

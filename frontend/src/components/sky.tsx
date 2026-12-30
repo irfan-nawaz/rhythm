@@ -6,7 +6,7 @@ import type { Status } from '@/lib/api';
 import { formatDay, nowIn, phaseOf, relativeDay, type SkyPhase } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
-const skyClass: Record<SkyPhase, string> = {
+export const skyClass: Record<SkyPhase, string> = {
   dawn: 'bg-sky-dawn text-sky-ink',
   day: 'bg-sky-day text-sky-ink',
   dusk: 'bg-sky-dusk text-sky-ink',
@@ -18,14 +18,20 @@ const skyClass: Record<SkyPhase, string> = {
  * pale blue by day, lavender at dusk, indigo at night (each theme has its own
  * version). Below the clock, one bead per task shows the day's rhythm.
  */
-export function Sky({ timezone, date, today, name, beads }: { timezone: string; date: string; today: string; name: string; beads: Status[] }) {
-  const t = useTranslations('today');
-  const locale = useLocale();
+/** The time in a time zone, kept current every 20 seconds. */
+export function useZonedNow(timezone: string) {
   const [now, setNow] = useState(() => nowIn(timezone));
   useEffect(() => {
     const timer = setInterval(() => setNow(nowIn(timezone)), 20_000);
     return () => clearInterval(timer);
   }, [timezone]);
+  return now;
+}
+
+export function Sky({ timezone, date, today, name, beads }: { timezone: string; date: string; today: string; name: string; beads: Status[] }) {
+  const t = useTranslations('today');
+  const locale = useLocale();
+  const now = useZonedNow(timezone);
 
   const phase = phaseOf(now.hour, now.minute);
   const done = beads.filter((b) => b === 'done').length;

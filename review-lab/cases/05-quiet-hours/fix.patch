@@ -1,0 +1,20 @@
+diff --git a/backend/src/domain/reminders.ts b/backend/src/domain/reminders.ts
+index 3294f5a..64076e5 100644
+--- a/backend/src/domain/reminders.ts
++++ b/backend/src/domain/reminders.ts
+@@ -5,10 +5,13 @@
+ // week ('2026-W47'), and money warnings have keys of their own
+ // ('short:2026-11-20', 'budget:food:2026-11').
+ 
+-/** Is a local time ('HH:MM') inside someone's quiet hours? */
++/**
++ * Is a local time ('HH:MM') inside someone's quiet hours? They usually go past
++ * midnight, so `from` is often later in the day than `to`.
++ */
+ export function inQuietHours(time: string, from: string | null, to: string | null): boolean {
+   if (!from || !to) return false;
+-  return time >= from && time < to;
++  return from <= to ? time >= from && time < to : time >= from || time < to;
+ }
+ 
+ /** The local date a task reminder is about, or null when it's about a week. */

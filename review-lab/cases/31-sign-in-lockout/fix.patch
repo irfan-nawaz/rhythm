@@ -1,0 +1,60 @@
+diff --git a/backend/src/api/auth/auth.controller.ts b/backend/src/api/auth/auth.controller.ts
+index 53a0a74..b1edfb5 100644
+--- a/backend/src/api/auth/auth.controller.ts
++++ b/backend/src/api/auth/auth.controller.ts
+@@ -3,6 +3,7 @@ import { Body, Controller, HttpCode, HttpException, Inject, Injectable, Post, Re
+ import { RouteConfig } from '@nestjs/platform-fastify';
+ import type { FastifyReply, FastifyRequest } from 'fastify';
+ import { z } from 'zod';
++import { cacheClient, invalidate } from '../../cache.js';
+ import { isUniqueViolation, type Sql } from '../../db.js';
+ import { isValidTimezone } from '../../domain/schedule.js';
+ import { SQL } from '../../infra.module.js';
+@@ -23,18 +24,16 @@ const loginBody = z.object({ email: z.string().max(200), password: z.string().ma
+ type LoginBody = z.infer<typeof loginBody>;
+ 
+ const MAX_WRONG = 5;
+-const LOCK_MS = 15 * 60_000;
++const LOCK_SECONDS = 15 * 60;
++const wrongKey = (email: string) => `signin:wrong:${email.toLowerCase()}`;
+ 
+-/** Wrong passwords in a row for an email, and when that count runs out. */
+-const wrong = new Map<string, { count: number; until: number }>();
+-
+-function wrongPasswords(email: string): number {
+-  const entry = wrong.get(email.toLowerCase());
+-  return entry && entry.until > Date.now() ? entry.count : 0;
++/** Wrong passwords in a row for an email. Kept in the cache, so every copy of the API counts together. Without the cache, sign-in still works. */
++async function wrongPasswords(email: string): Promise<number> {
++  return Number(await cacheClient().get(wrongKey(email)).catch(() => 0));
+ }
+ 
+-function countWrongPassword(email: string): void {
+-  wrong.set(email.toLowerCase(), { count: wrongPasswords(email) + 1, until: Date.now() + LOCK_MS });
++async function countWrongPassword(email: string): Promise<void> {
++  await cacheClient().multi().incr(wrongKey(email)).expire(wrongKey(email), LOCK_SECONDS).exec().catch(() => undefined);
+ }
+ 
+ @Injectable()
+@@ -70,7 +69,7 @@ export class AuthService {
+ 
+   /** Returns the user, or null for a wrong email or password. */
+   async verify(body: LoginBody): Promise<SessionUser | null> {
+-    if (wrongPasswords(body.email) >= MAX_WRONG) {
++    if ((await wrongPasswords(body.email)) >= MAX_WRONG) {
+       throw new HttpException({ code: 'locked', message: 'Too many wrong passwords. Try again in 15 minutes.' }, 429);
+     }
+     const [user] = await this.sql<(SessionUser & { passwordHash: string })[]>`
+@@ -80,10 +79,10 @@ export class AuthService {
+     this.dummyHash ??= hash('not-a-real-password');
+     const valid = await verify(user?.passwordHash ?? (await this.dummyHash), body.password);
+     if (!user || !valid) {
+-      countWrongPassword(body.email);
++      await countWrongPassword(body.email);
+       return null;
+     }
+-    wrong.delete(body.email.toLowerCase());
++    await invalidate(wrongKey(body.email));
+     return { id: user.id, email: user.email, name: user.name, timezone: user.timezone };
+   }
+ }

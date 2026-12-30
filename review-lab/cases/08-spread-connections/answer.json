@@ -1,0 +1,5 @@
+{
+  "title": "Let live connections move to new pods",
+  "bug": null,
+  "clean": "It's a timer in the API, but one per connection: each copy only ends its own. finalize still runs, so nothing leaks, and EventSource reconnects by itself."
+}

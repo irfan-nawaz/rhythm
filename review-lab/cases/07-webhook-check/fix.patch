@@ -1,0 +1,13 @@
+diff --git a/backend/src/webhooks.ts b/backend/src/webhooks.ts
+index f2d4688..821c3d8 100644
+--- a/backend/src/webhooks.ts
++++ b/backend/src/webhooks.ts
+@@ -71,7 +71,7 @@ export async function assertWebhookUrl(raw: string): Promise<URL> {
+  */
+ export async function webhookAnswers(url: URL): Promise<boolean> {
+   try {
+-    await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
++    await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(5000) });
+     return true;
+   } catch {
+     return false;

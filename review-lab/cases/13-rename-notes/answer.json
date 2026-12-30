@@ -1,0 +1,15 @@
+{
+  "title": "Call the notes on a task \"instructions\"",
+  "bug": "The migration runs while the previous version is still serving, and that version reads and writes tasks.notes. From that moment until every pod is replaced, its queries fail.",
+  "effect": "During every deploy of this, Today and the task list give errors, and going back to the previous version breaks the app for good.",
+  "severity": "high",
+  "kind": "deploy",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/migrations/0009_task_instructions.sql",
+      "line": 2,
+      "endLine": 2
+    }
+  ]
+}

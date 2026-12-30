@@ -1,0 +1,19 @@
+diff --git a/backend/src/api/kitchen/kitchen.controller.ts b/backend/src/api/kitchen/kitchen.controller.ts
+index b7c8469..af8dbab 100644
+--- a/backend/src/api/kitchen/kitchen.controller.ts
++++ b/backend/src/api/kitchen/kitchen.controller.ts
+@@ -125,8 +125,12 @@ export class KitchenController {
+       select r.id, r.title, r.emoji, r.servings, r.prep_minutes, r.kcal, r.protein_g, r.carbs_g, r.fat_g,
+              (select count(*)::int from recipe_ingredients i where i.recipe_id = r.id) as ingredient_count,
+              (select min(p.day) from meal_plan p where p.recipe_id = r.id and p.day >= ${today}) as next_day,
+-             (select count(*)::int from meal_plan p where p.recipe_id = r.id and p.day >= ${today}) as upcoming
+-      from recipes r where r.group_id = ${groupId}
++             (select count(*)::int from meal_plan p where p.recipe_id = r.id and p.day >= ${today}) as upcoming,
++             coalesce(m.name, u.name) as added_by
++      from recipes r
++      left join users u on u.id = r.created_by
++      left join members m on m.group_id = r.group_id and m.user_id = r.created_by
++      where r.group_id = ${groupId}
+       order by lower(r.title)`;
+     // Names already used, so the same thing gets the same name and lands on one line of the list.
+     const names = await this.sql<{ name: string }[]>`

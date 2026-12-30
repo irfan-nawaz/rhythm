@@ -1,14 +1,26 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import type { Sql } from '../../db.js';
 import { DateTime } from 'luxon';
+import type { Sql } from '../../db.js';
 import { autoComplete } from '../../domain/auto-complete.js';
+import {
+  finishedAt,
+  MAX_PLAN_ITEMS,
+  planFromSets,
+  suggestSet,
+  upNext,
+  workoutExercises,
+  type ExerciseKind,
+  type PlanItem,
+  type SetValues,
+} from '../../domain/fitness.js';
 import { CacheService, SQL } from '../../infra.module.js';
 import { CurrentUser } from '../common/auth.js';
 import { badRequest, notFound } from '../common/errors.js';
 import type { SessionUser } from '../common/session.js';
 import { uuid } from '../common/validation.js';
 import { LiveService } from '../live/live.js';
+import { FitnessActionsService } from './fitness-actions.service.js';
 
 const exerciseBody = z.object({
   name: z.string().trim().min(1).max(80),
@@ -26,12 +38,30 @@ const setFields = z.object({
 });
 const setBody = setFields.extend({ exerciseId: z.uuid() });
 
-const workoutBody = z.object({ title: z.string().trim().min(1).max(80).optional() }).default({});
+const planItem = z.object({
+  exerciseId: z.uuid(),
+  sets: z.number().int().min(1).max(20),
+  reps: z.number().int().min(1).max(100).nullable(),
+});
+const plan = z.array(planItem).max(MAX_PLAN_ITEMS);
+// Start from scratch with a name, from a routine, or by repeating a past workout.
+const workoutBody = z
+  .object({ title: z.string().trim().min(1).max(80).optional(), routineId: z.uuid().optional(), repeatOf: z.uuid().optional() })
+  .default({});
 const workoutPatch = z.object({
   title: z.string().trim().min(1).max(80).optional(),
   notes: z.string().max(2000).nullish(),
-  finished: z.boolean().optional(),
+  finished: z.literal(true).optional(),
+  /** Exercises to do, with targets: adding one shows its card before any set is logged. */
+  plan: plan.optional(),
 });
+const routineFields = {
+  name: z.string().trim().min(1).max(60),
+  emoji: z.string().trim().max(16).nullish(),
+  exercises: plan,
+};
+const routineBody = z.object({ ...routineFields, exercises: plan.default([]), fromWorkoutId: z.uuid().optional() });
+const routinePatch = z.object(routineFields).partial();
 const searchQuery = z.object({ q: z.string().max(80).optional() });
 const limitQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) });
 
@@ -50,12 +80,45 @@ export class FitnessController {
     @Inject(SQL) private readonly sql: Sql,
     private readonly cache: CacheService,
     private readonly live: LiveService,
+    private readonly actions: FitnessActionsService,
   ) {}
 
   private async requireWorkout(userId: string, workoutId: string) {
     const [workout] = await this.sql`select * from workouts where id = ${workoutId} and user_id = ${userId}`;
     if (!workout) throw notFound('Workout');
     return workout;
+  }
+
+  private async requireRoutine(userId: string, routineId: string) {
+    const [routine] = await this.sql<{ id: string; name: string }[]>`select id, name from routines where id = ${routineId} and user_id = ${userId}`;
+    if (!routine) throw notFound('Routine');
+    const exercises = await this.sql<PlanItem[]>`
+      select exercise_id, sets, reps from routine_exercises where routine_id = ${routineId} order by position`;
+    return { ...routine, exercises };
+  }
+
+  /**
+   * For each exercise, the sets done the last time it was done, in an
+   * earlier workout. Each lookup walks the person's own workouts newest
+   * first and stops at the first match, so it stays cheap however many
+   * people do bench press.
+   */
+  private async lastTime(userId: string, workoutId: string, before: Date, ids: string[]) {
+    if (ids.length === 0) return new Map<string, { workoutId: string; startedAt: Date; sets: SetValues[] }>();
+    const rows = await this.sql<{ exerciseId: string; workoutId: string; startedAt: Date; sets: SetValues[] }[]>`
+      select e.exercise_id, prev.id as workout_id, prev.started_at,
+             (select json_agg(json_build_object('reps', s.reps, 'weightKg', s.weight_kg, 'durationSec', s.duration_sec, 'distanceM', s.distance_m)
+                              order by s.position)
+              from workout_sets s where s.workout_id = prev.id and s.exercise_id = e.exercise_id) as sets
+      from unnest(${ids}::uuid[]) as e(exercise_id)
+      cross join lateral (
+        select w.id, w.started_at from workouts w
+        where w.user_id = ${userId} and w.id <> ${workoutId} and w.started_at < ${before}
+          and exists (select 1 from workout_sets s where s.workout_id = w.id and s.exercise_id = e.exercise_id)
+        order by w.started_at desc
+        limit 1
+      ) prev`;
+    return new Map(rows.map((r) => [r.exerciseId, { workoutId: r.workoutId, startedAt: r.startedAt, sets: r.sets }]));
   }
 
   private async requireExercise(userId: string, exerciseId: string) {
@@ -129,7 +192,7 @@ export class FitnessController {
   @Get('workouts')
   async workouts(@CurrentUser() user: SessionUser, @Query({ schema: limitQuery }) query: z.infer<typeof limitQuery>) {
     const workouts = await this.sql`
-      select w.id, w.title, w.notes, w.started_at, w.ended_at,
+      select w.id, w.title, w.notes, w.started_at, w.ended_at, w.routine_id,
              count(s.id)::int as set_count,
              coalesce(sum(coalesce(s.reps, 0) * coalesce(s.weight_kg, 0)), 0)::float8 as volume_kg,
              coalesce(array_agg(distinct e.name) filter (where e.name is not null), '{}') as exercises
@@ -143,34 +206,111 @@ export class FitnessController {
     return { workouts };
   }
 
+  /**
+   * Start a workout. There's only ever one in progress: an empty one left
+   * from an earlier tap is reused, and one with sets is finished at its last
+   * set. Two taps racing each other meet at the unique index and get the
+   * same workout back.
+   */
   @Post('workouts')
   async startWorkout(@CurrentUser() user: SessionUser, @Body({ schema: workoutBody }) body: z.infer<typeof workoutBody>) {
-    const [workout] = await this.sql`
-      insert into workouts (user_id, title) values (${user.id}, ${body.title ?? 'Workout'}) returning *`;
-    return { workout };
+    let title = body.title ?? 'Workout';
+    let routineId: string | null = null;
+    let items: PlanItem[] = [];
+    if (body.routineId) {
+      const routine = await this.requireRoutine(user.id, body.routineId);
+      title = body.title ?? routine.name;
+      routineId = routine.id;
+      items = routine.exercises;
+    } else if (body.repeatOf) {
+      const past = await this.requireWorkout(user.id, body.repeatOf);
+      const sets = await this.sql<{ exerciseId: string; reps: number | null }[]>`
+        select exercise_id, reps from workout_sets where workout_id = ${past.id} order by position`;
+      title = body.title ?? past.title;
+      routineId = past.routineId ?? null;
+      items = sets.length > 0 ? planFromSets(sets) : (past.plan as PlanItem[]);
+    }
+
+    let finished: { id: string; title: string } | null = null;
+    const workout = await this.sql.begin(async (tx) => {
+      const [open] = await tx<{ id: string; title: string; lastSetAt: Date | null }[]>`
+        select w.id, w.title, (select max(s.created_at) from workout_sets s where s.workout_id = w.id) as last_set_at
+        from workouts w where w.user_id = ${user.id} and w.ended_at is null
+        for update`;
+      if (open?.lastSetAt) {
+        await tx`update workouts set ended_at = ${finishedAt(new Date(), open.lastSetAt)} where id = ${open.id}`;
+        finished = { id: open.id, title: open.title };
+      }
+      const [row] = await tx`
+        insert into workouts (user_id, title, routine_id, plan)
+        values (${user.id}, ${title}, ${routineId}, ${tx.json(items as never)})
+        on conflict (user_id) where ended_at is null
+        do update set title = excluded.title, routine_id = excluded.routine_id, plan = excluded.plan, started_at = now()
+        returning *`;
+      return row;
+    });
+    return { workout, finished };
   }
 
+  /**
+   * A workout as cards, one per exercise: the plan's exercises first, with
+   * targets, then any added along the way; each with what was done last time
+   * and the values to fill in for the next set.
+   */
   @Get('workouts/:id')
   async workout(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
     const workout = await this.requireWorkout(user.id, id);
-    const sets = await this.sql`
+    const sets = await this.sql<({ id: string; exerciseId: string; exerciseName: string; exerciseKind: ExerciseKind } & SetValues)[]>`
       select s.id, s.exercise_id, e.name as exercise_name, e.kind as exercise_kind, e.muscle_group,
              s.position, s.reps, s.weight_kg, s.duration_sec, s.distance_m, s.rpe, s.created_at
       from workout_sets s join exercises e on e.id = s.exercise_id
       where s.workout_id = ${id}
       order by s.position`;
-    return { workout, sets };
+    const shown = workoutExercises(workout.plan as PlanItem[], sets.map((s) => s.exerciseId));
+    const ids = shown.map((e) => e.exerciseId);
+    const [info, last] = await Promise.all([
+      ids.length
+        ? this.sql<{ id: string; name: string; kind: ExerciseKind; equipment: string; muscleGroup: string }[]>`
+            select id, name, kind, equipment, muscle_group from exercises where id in ${this.sql(ids)}`
+        : [],
+      this.lastTime(user.id, id, workout.startedAt, ids),
+    ]);
+    const byId = new Map(info.map((e) => [e.id, e]));
+    const exercises = shown.flatMap(({ exerciseId, target }) => {
+      const exercise = byId.get(exerciseId);
+      if (!exercise) return [];
+      const previous = last.get(exerciseId) ?? null;
+      const done = sets.filter((s) => s.exerciseId === exerciseId);
+      return [
+        {
+          exerciseId,
+          name: exercise.name,
+          kind: exercise.kind,
+          equipment: exercise.equipment,
+          muscleGroup: exercise.muscleGroup,
+          target,
+          last: previous,
+          suggestion: suggestSet(exercise.kind, target, done, previous?.sets ?? null),
+        },
+      ];
+    });
+    return { workout, exercises, sets };
   }
 
   @Patch('workouts/:id')
   async updateWorkout(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: workoutPatch }) body: z.infer<typeof workoutPatch>) {
-    await this.requireWorkout(user.id, id);
-    const endedAt =
-      body.finished === undefined ? this.sql`ended_at` : body.finished ? this.sql`coalesce(ended_at, now())` : null;
+    const current = await this.requireWorkout(user.id, id);
+    if (body.plan) await this.actions.checkExercises(user.id, body.plan.map((i) => i.exerciseId));
+    let endedAt: Date | null = current.endedAt;
+    if (body.finished && !current.endedAt) {
+      const [{ lastSetAt }] = await this.sql<{ lastSetAt: Date | null }[]>`select max(created_at) as last_set_at from workout_sets where workout_id = ${id}`;
+      endedAt = finishedAt(new Date(), lastSetAt);
+    }
     const [workout] = await this.sql`
       update workouts set
-        title = coalesce(${body.title ?? null}, title),
-        notes = ${body.notes === undefined ? this.sql`notes` : body.notes},
+        title = ${body.title ?? current.title},
+        notes = ${body.notes === undefined ? current.notes : body.notes},
+        plan = ${body.plan ? this.sql.json(body.plan as never) : this.sql`plan`},
         ended_at = ${endedAt}
       where id = ${id} returning *`;
     return { workout };
@@ -181,6 +321,65 @@ export class FitnessController {
   async deleteWorkout(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
     await this.requireWorkout(user.id, id);
     await this.sql`delete from workouts where id = ${id}`;
+  }
+
+  // ------------------------------------------------------------ routines
+
+  /** Routines with their exercises, when each was last done, and which is up next. */
+  @Get('routines')
+  async routines(@CurrentUser() user: SessionUser) {
+    const routines = await this.sql<{ id: string; name: string; emoji: string | null; lastDone: Date | null; timesDone: number }[]>`
+      select r.id, r.name, r.emoji, d.last_done, coalesce(d.times_done, 0) as times_done
+      from routines r
+      -- Only workouts with at least one set count as done: not one just started.
+      left join lateral (
+        select max(w.started_at) as last_done, count(*)::int as times_done
+        from workouts w
+        where w.routine_id = r.id and exists (select 1 from workout_sets s where s.workout_id = w.id)
+      ) d on true
+      where r.user_id = ${user.id}
+      order by r.created_at`;
+    const items = routines.length
+      ? await this.sql<{ routineId: string; exerciseId: string; sets: number; reps: number | null; name: string; kind: ExerciseKind }[]>`
+          select re.routine_id, re.exercise_id, re.sets, re.reps, e.name, e.kind
+          from routine_exercises re join exercises e on e.id = re.exercise_id
+          where re.routine_id in ${this.sql(routines.map((r) => r.id))}
+          order by re.routine_id, re.position`
+      : [];
+    return {
+      routines: routines.map((r) => ({
+        ...r,
+        exercises: items.filter((i) => i.routineId === r.id).map(({ routineId: _r, ...item }) => item),
+      })),
+      upNext: upNext(routines),
+    };
+  }
+
+  /** A new routine, typed in or saved from a workout ("save as routine"). */
+  @Post('routines')
+  async createRoutine(@CurrentUser() user: SessionUser, @Body({ schema: routineBody }) body: z.infer<typeof routineBody>) {
+    let items = body.exercises;
+    if (body.fromWorkoutId) {
+      const workout = await this.requireWorkout(user.id, body.fromWorkoutId);
+      const sets = await this.sql<{ exerciseId: string; reps: number | null }[]>`
+        select exercise_id, reps from workout_sets where workout_id = ${workout.id} order by position`;
+      if (items.length === 0) items = sets.length > 0 ? planFromSets(sets) : (workout.plan as PlanItem[]);
+    }
+    return { routine: { id: await this.actions.createRoutine(user, { name: body.name, emoji: body.emoji, exercises: items }, body.fromWorkoutId) } };
+  }
+
+  @Patch('routines/:id')
+  async updateRoutine(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: routinePatch }) body: z.infer<typeof routinePatch>) {
+    await this.actions.updateRoutine(user, id, body);
+    return { routine: { id } };
+  }
+
+  /** Workouts done from it stay, with their names. */
+  @Delete('routines/:id')
+  @HttpCode(204)
+  async deleteRoutine(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
+    await this.requireRoutine(user.id, id);
+    await this.sql`delete from routines where id = ${id}`;
   }
 
   @Post('workouts/:id/sets')

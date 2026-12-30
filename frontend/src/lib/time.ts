@@ -42,6 +42,11 @@ export function nowIn(timezone: string, at: Date = new Date()): ZonedNow {
   };
 }
 
+/** "13:30" for a moment in time, on the clock of a time zone. */
+export function formatClock(iso: string, timezone: string): string {
+  return nowIn(timezone, new Date(iso)).clock;
+}
+
 const noonUtc = (date: string) => new Date(`${date}T12:00:00Z`);
 
 export function addDays(date: string, days: number): string {

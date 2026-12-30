@@ -1,4 +1,4 @@
-# Local dependencies only: Postgres, two Valkey instances and a mail catcher.
+# Local dependencies only: Postgres, two Valkey instances, a mail catcher and ntfy.
 # Rhythm's own processes run on your machine with npm (see README.md).
 # Packaging the app into images and running it in production is the exercise.
 #
@@ -55,6 +55,33 @@ services:
     image: axllent/mailpit:latest
     ports: ['1025:1025', '8025:8025']
 
+  # ntfy, to try the ntfy channel locally: its web app is at
+  # http://localhost:2586. Rhythm is only a client of ntfy; in real use
+  # NTFY_URL points at a server that runs on its own and is shared with other
+  # apps (see docs/architecture.md). Here, anyone can read a topic and only the
+  # "rhythm" user can post, to rhythm-* topics. The user and token are for local
+  # development only ($ is doubled for compose).
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.1
+    command: serve
+    ports: ['2586:80']
+    environment:
+      NTFY_BASE_URL: http://localhost:2586
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      NTFY_AUTH_DEFAULT_ACCESS: read-only
+      NTFY_AUTH_USERS: 'rhythm:$$2a$$10$$UvWEfmknDWr4x9RO6I3o0OlsaxlYo3tHeZ.LdQ/sJP.CnDfQcahLm:user'
+      NTFY_AUTH_ACCESS: 'rhythm:rhythm-*:wo'
+      NTFY_AUTH_TOKENS: 'rhythm:tk_localdevelopmentonlyrhythm001:Rhythm (local development)'
+    volumes: ['ntfydata:/var/lib/ntfy']
+    init: true
+    healthcheck:
+      test: ['CMD-SHELL', "wget -q --tries=1 http://localhost:80/v1/health -O - | grep -q '\"healthy\":true' || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
   queuedata:
+  ntfydata:

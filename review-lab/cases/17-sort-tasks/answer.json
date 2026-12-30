@@ -1,0 +1,20 @@
+{
+  "title": "Sort the task list",
+  "bug": "Whatever is in ?sort= goes straight into the SQL text through sql.unsafe.",
+  "effect": "SQL injection: a crafted address reads other people's data, one yes-or-no question at a time.",
+  "severity": "critical",
+  "kind": "security",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/api/tasks/tasks.controller.ts",
+      "line": 19,
+      "endLine": 19
+    },
+    {
+      "file": "backend/src/api/tasks/tasks.controller.ts",
+      "line": 71,
+      "endLine": 71
+    }
+  ]
+}

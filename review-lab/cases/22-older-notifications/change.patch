@@ -1,0 +1,34 @@
+diff --git a/backend/src/api/notifications/notifications.controller.ts b/backend/src/api/notifications/notifications.controller.ts
+index d2b04ac..287f132 100644
+--- a/backend/src/api/notifications/notifications.controller.ts
++++ b/backend/src/api/notifications/notifications.controller.ts
+@@ -1,5 +1,5 @@
+ import { randomUUID } from 'node:crypto';
+-import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Post, Req } from '@nestjs/common';
++import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Post, Query, Req } from '@nestjs/common';
+ import type { FastifyRequest } from 'fastify';
+ import { z } from 'zod';
+ import { config } from '../../config.js';
+@@ -16,6 +16,8 @@ const subscriptionBody = z.object({
+   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+ });
+ const endpointBody = z.object({ endpoint: z.string().max(2000) });
++/** before: when the last notification shown was created. */
++const listQuery = z.object({ before: z.iso.datetime().optional() });
+ 
+ /** What Settings shows about ntfy: the server phones subscribe to, and the person's private topic. */
+ function ntfyState(topic: string | null) {
+@@ -78,10 +80,11 @@ export class NotificationsController {
+   }
+ 
+   @Get('notifications')
+-  async list(@CurrentUser() user: SessionUser) {
++  async list(@CurrentUser() user: SessionUser, @Query({ schema: listQuery }) query: z.infer<typeof listQuery>) {
++    const older = query.before ? this.sql`and created_at < ${query.before}` : this.sql``;
+     const notifications = await this.sql`
+       select id, kind, title, body, url, status, channels, error, created_at, sent_at
+-      from notifications where user_id = ${user.id}
++      from notifications where user_id = ${user.id} ${older}
+       order by created_at desc limit 30`;
+     return { notifications };
+   }

@@ -1,0 +1,26 @@
+diff --git a/backend/src/api/groups/groups.controller.ts b/backend/src/api/groups/groups.controller.ts
+index d907e48..a51bea6 100644
+--- a/backend/src/api/groups/groups.controller.ts
++++ b/backend/src/api/groups/groups.controller.ts
+@@ -83,6 +83,21 @@ export class GroupsController {
+     };
+   }
+ 
++  /** People from your other groups who aren't in this one, for the invite sheet. */
++  @Get(':id/suggestions')
++  async suggestions(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
++    await this.access.requireMember(user.id, id, ['owner', 'admin']);
++    const people = await this.sql`
++      select distinct u.id, u.name
++      from members mine
++      join members other on other.group_id = mine.group_id
++      join users u on u.id = other.user_id
++      where mine.user_id = ${user.id}
++        and u.id not in (select user_id from members where group_id = ${id})
++      order by u.name`;
++    return { people };
++  }
++
+   @Patch(':id')
+   async update(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: groupPatch }) body: Partial<GroupBody>) {
+     const me = await this.access.requireMember(user.id, id, ['owner', 'admin']);

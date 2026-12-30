@@ -1,0 +1,13 @@
+diff --git a/backend/src/api/kitchen/kitchen.controller.ts b/backend/src/api/kitchen/kitchen.controller.ts
+index d61a64f..b8cae73 100644
+--- a/backend/src/api/kitchen/kitchen.controller.ts
++++ b/backend/src/api/kitchen/kitchen.controller.ts
+@@ -265,7 +265,7 @@ export class KitchenController {
+         and not exists (
+           select 1 from meal_plan q
+           where q.group_id = p.group_id and q.day = ${body.to} and q.meal = p.meal
+-            and q.recipe_id = p.recipe_id and q.note = p.note)
++            and q.recipe_id is not distinct from p.recipe_id and q.note is not distinct from p.note)
+       returning id`;
+     if (copied.length) this.changed(groupId);
+     return { copied: copied.length };

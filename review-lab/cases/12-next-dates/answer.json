@@ -1,0 +1,15 @@
+{
+  "title": "Show the next dates while making a task",
+  "bug": "Each date is counted from the one before. After a short month the day stays short: 31 January, 28 February, 28 March, 28 April. It should count every date from the chosen day.",
+  "effect": "The editor promises dates that the reminders then don't follow.",
+  "severity": "medium",
+  "kind": "dates",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/domain/schedule.ts",
+      "line": 314,
+      "endLine": 317
+    }
+  ]
+}

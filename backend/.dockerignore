@@ -1,0 +1,10 @@
+# Everything is ignored except what the Dockerfile copies, so .env and
+# node_modules can never end up in an image.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!nest-cli.json
+!src
+!migrations

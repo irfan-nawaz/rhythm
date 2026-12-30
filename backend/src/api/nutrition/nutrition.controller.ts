@@ -112,7 +112,7 @@ export class NutritionController {
   async day(@CurrentUser() user: SessionUser, @Query({ schema: dayQuery }) query: z.infer<typeof dayQuery>) {
     const date = query.date ?? todayIn(user.timezone);
     const entries = await this.sql<{ kcal: number; proteinG: number; carbsG: number; fatG: number }[]>`
-      select id, food_id, food_name, meal, quantity_g, kcal, protein_g, carbs_g, fat_g, created_at
+      select id, food_id, food_name, meal, quantity_g, servings, recipe_id, meal_plan_id, kcal, protein_g, carbs_g, fat_g, created_at
       from food_entries where user_id = ${user.id} and eaten_on = ${date}
       order by created_at`;
     const [goals] = await this.sql`

@@ -31,6 +31,9 @@ export interface VisibleTask {
   monthOfYear: number | null;
   notify: boolean;
   active: boolean;
+  /** A bill's amount; ticking it off records the expense. */
+  amount: number | null;
+  moneyCategory: string | null;
   assigneeMemberId: string | null;
   myMemberId: string;
   myRole: Role;
@@ -61,7 +64,7 @@ export class AccessService {
     const [task] = await this.sql<VisibleTask[]>`
       select t.id, t.group_id, g.timezone, t.title, t.schedule_type, t.days_of_week, t.due_time,
              t.times_per_week, t.grace_minutes, t.start_date, t.interval_days, t.day_of_month, t.month_of_year,
-             t.notify, t.active, t.assignee_member_id,
+             t.notify, t.active, t.assignee_member_id, t.amount, t.money_category,
              me.id as my_member_id, me.role as my_role
       from tasks t
       join groups g on g.id = t.group_id

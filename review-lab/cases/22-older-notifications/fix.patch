@@ -1,0 +1,31 @@
+diff --git a/backend/src/api/notifications/notifications.controller.ts b/backend/src/api/notifications/notifications.controller.ts
+index 287f132..df417e4 100644
+--- a/backend/src/api/notifications/notifications.controller.ts
++++ b/backend/src/api/notifications/notifications.controller.ts
+@@ -16,8 +16,8 @@ const subscriptionBody = z.object({
+   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+ });
+ const endpointBody = z.object({ endpoint: z.string().max(2000) });
+-/** before: when the last notification shown was created. */
+-const listQuery = z.object({ before: z.iso.datetime().optional() });
++/** before: the id of the last notification shown. */
++const listQuery = z.object({ before: z.uuid().optional() });
+ 
+ /** What Settings shows about ntfy: the server phones subscribe to, and the person's private topic. */
+ function ntfyState(topic: string | null) {
+@@ -81,11 +81,13 @@ export class NotificationsController {
+ 
+   @Get('notifications')
+   async list(@CurrentUser() user: SessionUser, @Query({ schema: listQuery }) query: z.infer<typeof listQuery>) {
+-    const older = query.before ? this.sql`and created_at < ${query.before}` : this.sql``;
++    const older = query.before
++      ? this.sql`and (created_at, id) < (select created_at, id from notifications where id = ${query.before} and user_id = ${user.id})`
++      : this.sql``;
+     const notifications = await this.sql`
+       select id, kind, title, body, url, status, channels, error, created_at, sent_at
+       from notifications where user_id = ${user.id} ${older}
+-      order by created_at desc limit 30`;
++      order by created_at desc, id desc limit 30`;
+     return { notifications };
+   }
+ 

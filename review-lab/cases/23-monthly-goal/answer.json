@@ -1,0 +1,15 @@
+{
+  "title": "Add to a goal every month by itself",
+  "bug": "The goals aren't locked (for update … skip locked). Two schedulers can read the same goal as due, and both add the amount.",
+  "effect": "With two copies of the scheduler, some goals get the monthly amount twice.",
+  "severity": "high",
+  "kind": "jobs",
+  "needs": "rule",
+  "where": [
+    {
+      "file": "backend/src/scheduler/goal-adds.ts",
+      "line": 10,
+      "endLine": 14
+    }
+  ]
+}

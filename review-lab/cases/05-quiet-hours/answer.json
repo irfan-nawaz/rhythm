@@ -1,0 +1,15 @@
+{
+  "title": "Quiet hours for heads-ups",
+  "bug": "It only works when the hours don't pass midnight. For 22:00 to 07:00 no time is both after 22:00 and before 07:00, so it's never quiet.",
+  "effect": "The example from the description does nothing: heads-ups keep coming at night.",
+  "severity": "high",
+  "kind": "dates",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "backend/src/domain/reminders.ts",
+      "line": 11,
+      "endLine": 11
+    }
+  ]
+}

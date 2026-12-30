@@ -1,0 +1,15 @@
+{
+  "title": "Open the invite after signing in, from WhatsApp too",
+  "bug": "It checks for // before decoding and not after. %2F%2Fevil.example passes the check and then becomes //evil.example, which browsers read as another site.",
+  "effect": "A sign-in link can send people to a fake page right after they type their password.",
+  "severity": "high",
+  "kind": "web",
+  "needs": "diff",
+  "where": [
+    {
+      "file": "frontend/src/lib/safe-next.ts",
+      "line": 17,
+      "endLine": 19
+    }
+  ]
+}

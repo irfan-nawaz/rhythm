@@ -1,0 +1,95 @@
+diff --git a/backend/migrations/0009_monthly_goals.sql b/backend/migrations/0009_monthly_goals.sql
+new file mode 100644
+index 0000000..2f9e6a0
+--- /dev/null
++++ b/backend/migrations/0009_monthly_goals.sql
+@@ -0,0 +1,6 @@
++-- An amount added to a goal on the 1st of every month, and the next time that
++-- happens. Null: only by hand.
++alter table money_goals
++  add column monthly_add numeric(14, 2) check (monthly_add > 0),
++  add column next_add_on date;
++create index money_goals_next_add_idx on money_goals (next_add_on) where next_add_on is not null;
+diff --git a/backend/src/api/money/money.controller.ts b/backend/src/api/money/money.controller.ts
+index 39f971b..6b9dfbe 100644
+--- a/backend/src/api/money/money.controller.ts
++++ b/backend/src/api/money/money.controller.ts
+@@ -117,6 +117,8 @@ const goalBody = z.object({
+   savedAmount: z.number().min(0).max(LIMIT).transform(round2).optional(),
+ });
+ 
++const monthlyBody = z.object({ amount: amount.nullable() });
++
+ const monthQuery = z.object({ month: month.optional() });
+ 
+ /** Keep the fields an income schedule uses, require them, clear the rest. */
+@@ -534,6 +536,20 @@ export class MoneyController {
+     return { ok: true };
+   }
+ 
++  /** An amount for the 1st of every month, or null to stop. The scheduler does the adding (scheduler/goal-adds.ts). */
++  @Put('goals/:id/monthly')
++  async setMonthly(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: monthlyBody }) body: z.infer<typeof monthlyBody>) {
++    const [goal] = await this.sql`
++      update money_goals set monthly_add = ${body.amount},
++        next_add_on = case when ${body.amount}::numeric is not null
++                           then (date_trunc('month', ${todayIn(user.timezone)}::date) + interval '1 month')::date end
++      where id = ${id} and user_id = ${user.id} and account_id is null
++      returning monthly_add, next_add_on`;
++    if (!goal) throw notFound('Goal not found');
++    this.changed(user.id);
++    return { goal };
++  }
++
+   @Delete('goals/:id')
+   @HttpCode(204)
+   async deleteGoal(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string) {
+diff --git a/backend/src/scheduler/goal-adds.ts b/backend/src/scheduler/goal-adds.ts
+new file mode 100644
+index 0000000..241d0f5
+--- /dev/null
++++ b/backend/src/scheduler/goal-adds.ts
+@@ -0,0 +1,23 @@
++import { DateTime } from 'luxon';
++import type { Sql } from '../db.js';
++import { publishToUsers } from '../events.js';
++import type { CheckResult } from './due-tasks.js';
++
++/** Adds the monthly amount to every goal whose day has come, in the owner's time zone, and sets the next date. */
++export async function addToGoals(sql: Sql, batchSize: number): Promise<CheckResult> {
++  const due = await sql.begin(async (tx) => {
++    const goals = await tx<{ id: string; userId: string; timezone: string }[]>`
++      select g.id, g.user_id, u.timezone
++      from money_goals g join users u on u.id = g.user_id
++      where g.next_add_on <= (now() at time zone u.timezone)::date and g.account_id is null
++      order by g.next_add_on
++      limit ${batchSize}`;
++    for (const goal of goals) {
++      const next = DateTime.now().setZone(goal.timezone).startOf('month').plus({ months: 1 }).toISODate();
++      await tx`update money_goals set saved_amount = saved_amount + monthly_add, next_add_on = ${next} where id = ${goal.id}`;
++    }
++    return goals;
++  });
++  publishToUsers(due.map((g) => g.userId), { type: 'money.changed' });
++  return { checked: due.length, notificationIds: [] };
++}
+diff --git a/backend/src/scheduler/scheduler.service.ts b/backend/src/scheduler/scheduler.service.ts
+index ed127ce..10ec2c5 100644
+--- a/backend/src/scheduler/scheduler.service.ts
++++ b/backend/src/scheduler/scheduler.service.ts
+@@ -12,6 +12,7 @@ import {
+   findStuckNotifications,
+   type CheckResult,
+ } from './due-tasks.js';
++import { addToGoals } from './goal-adds.js';
+ import { checkMoney } from './money-check.js';
+ 
+ const MAX_BATCHES_PER_TICK = 20;
+@@ -73,6 +74,7 @@ export class SchedulerService implements OnApplicationBootstrap, BeforeApplicati
+         () => checkEscalations(this.sql, config.SCHEDULER_BATCH_SIZE, config.NOTIFY_MAX_LATENESS_MINUTES),
+         // Once a day per person who uses Money: will the coming bills be covered?
+         () => checkMoney(this.sql, config.SCHEDULER_BATCH_SIZE),
++        () => addToGoals(this.sql, config.SCHEDULER_BATCH_SIZE),
+       ];
+       for (const pass of passes) {
+         for (let batch = 0; batch < MAX_BATCHES_PER_TICK && !this.stopping; batch += 1) {

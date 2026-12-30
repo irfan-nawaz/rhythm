@@ -77,6 +77,62 @@ export const schedulerTasksChecked = new client.Counter({
   registers: [registry],
 });
 
+export const schedulerMoneyChecks = new client.Counter({
+  name: 'scheduler_money_checks_total',
+  help: 'Daily money forecasts run by the scheduler, by outcome (ok, or short before a bill)',
+  labelNames: ['outcome'] as const,
+  registers: [registry],
+});
+
+export const assistantAnswers = new client.Histogram({
+  name: 'assistant_answer_duration_seconds',
+  help: 'Time from a question to Ask Rhythm until its answer, waiting in line included, by result (done, stopped, or why it failed)',
+  labelNames: ['result'] as const,
+  buckets: [1, 2, 5, 10, 20, 30, 60, 120, 240],
+  registers: [registry],
+});
+
+export const assistantModelCalls = new client.Counter({
+  name: 'assistant_model_calls_total',
+  help: 'Times a language model was asked, by model and result (ok, or why it failed)',
+  labelNames: ['model', 'result'] as const,
+  registers: [registry],
+});
+
+export const assistantTokens = new client.Counter({
+  name: 'assistant_tokens_total',
+  help: 'Tokens sent to (in) and written by (out) each language model',
+  labelNames: ['model', 'direction'] as const,
+  registers: [registry],
+});
+
+export const assistantSentBack = new client.Counter({
+  name: 'assistant_sent_back_total',
+  help: 'Answers a check refused, by what was wrong (numbers, claim, empty) and what happened next (asked_again, left_out)',
+  labelNames: ['problem', 'next'] as const,
+  registers: [registry],
+});
+
+export const assistantReports = new client.Counter({
+  name: 'assistant_reports_total',
+  help: 'Answers people reported as wrong',
+  registers: [registry],
+});
+
+export const assistantTools = new client.Counter({
+  name: 'assistant_tool_calls_total',
+  help: 'Tools the assistant (chat) or a connected AI app (app) used, by tool and result',
+  labelNames: ['tool', 'result', 'from'] as const,
+  registers: [registry],
+});
+
+export const assistantDrafts = new client.Counter({
+  name: 'assistant_drafts_total',
+  help: 'Changes prepared for approval, by tool and outcome (prepared, approved, declined, failed)',
+  labelNames: ['tool', 'outcome'] as const,
+  registers: [registry],
+});
+
 export const sseConnections = new client.Gauge({
   name: 'sse_connections',
   help: 'Open live-update (Server-Sent Events) connections on this process',
@@ -110,3 +166,11 @@ export function startMetricsServer(port: number, log: Logger): http.Server {
   server.listen(port, () => log.info({ port }, 'metrics server listening'));
   return server;
 }
+
+export const dashboardSectionDuration = new client.Histogram({
+  name: 'dashboard_section_duration_seconds',
+  help: 'Time to build one section of the Home dashboard, by section and outcome (ok, error, timeout)',
+  labelNames: ['section', 'outcome'] as const,
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+  registers: [registry],
+});

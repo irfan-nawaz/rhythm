@@ -1,0 +1,87 @@
+diff --git a/backend/migrations/0009_invite_role.sql b/backend/migrations/0009_invite_role.sql
+new file mode 100644
+index 0000000..7fe707f
+--- /dev/null
++++ b/backend/migrations/0009_invite_role.sql
+@@ -0,0 +1,2 @@
++-- What someone becomes when they join through the link.
++alter table invites add column role text not null default 'member' check (role in ('admin', 'member'));
+diff --git a/backend/src/api/invites/invites.controller.ts b/backend/src/api/invites/invites.controller.ts
+index 18d0283..942acbd 100644
+--- a/backend/src/api/invites/invites.controller.ts
++++ b/backend/src/api/invites/invites.controller.ts
+@@ -8,7 +8,7 @@ import type { Sql } from '../../db.js';
+ import { SQL } from '../../infra.module.js';
+ import { AccessService } from '../common/access.service.js';
+ import { CurrentUser, Public, strictRateLimit } from '../common/auth.js';
+-import { badRequest, conflict, notFound } from '../common/errors.js';
++import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+ import { hashToken, type SessionUser } from '../common/session.js';
+ import { uuid } from '../common/validation.js';
+ import { LiveService } from '../live/live.js';
+@@ -23,7 +23,9 @@ import { LiveService } from '../live/live.js';
+ const INVITE_DAYS = 7;
+ const GROUP_LINK_USES = 10;
+ 
+-const createBody = z.object({ memberId: z.uuid().optional() }).default({});
++const createBody = z
++  .object({ memberId: z.uuid().optional(), role: z.enum(['admin', 'member']).default('member') })
++  .default({ role: 'member' });
+ // 32 random bytes, base64url: 43 characters.
+ const tokenParam = z.string().regex(/^[\w-]{43}$/, 'Not an invite link');
+ 
+@@ -41,7 +43,7 @@ interface UsableInvite {
+   expiresAt: Date;
+ }
+ 
+-/** Owners and admins create, list and turn off links for their group. */
++/** Any member can create links for their group; owners and admins list them and turn them off. */
+ @Controller('api/groups/:id/invites')
+ export class GroupInvitesController {
+   constructor(
+@@ -63,8 +65,10 @@ export class GroupInvitesController {
+   /** The link is in the response once; only its hash is kept. */
+   @Post()
+   async create(@CurrentUser() user: SessionUser, @Param('id', { schema: uuid }) id: string, @Body({ schema: createBody }) body: z.infer<typeof createBody>) {
+-    const me = await this.access.requireMember(user.id, id, ['owner', 'admin']);
++    const me = await this.access.requireMember(user.id, id);
+     if (me.groupKind === 'personal') throw badRequest('Create a shared group to invite other people');
++    // Taking over a managed member stays with owners and admins.
++    if (me.role === 'member' && body.memberId) throw forbidden();
+     if (body.memberId) {
+       const [member] = await this.sql<{ userId: string | null }[]>`select user_id from members where id = ${body.memberId} and group_id = ${id}`;
+       if (!member) throw notFound('Member');
+@@ -75,10 +79,10 @@ export class GroupInvitesController {
+ 
+     const token = randomBytes(32).toString('base64url');
+     const [invite] = await this.sql`
+-      insert into invites (group_id, member_id, token_hash, max_uses, created_by, expires_at)
+-      values (${id}, ${body.memberId ?? null}, ${hashToken(token)}, ${body.memberId ? 1 : GROUP_LINK_USES}, ${user.id},
++      insert into invites (group_id, member_id, role, token_hash, max_uses, created_by, expires_at)
++      values (${id}, ${body.memberId ?? null}, ${body.role}, ${hashToken(token)}, ${body.memberId ? 1 : GROUP_LINK_USES}, ${user.id},
+               now() + make_interval(days => ${INVITE_DAYS}))
+-      returning id, member_id, uses, max_uses, expires_at, created_at`;
++      returning id, member_id, role, uses, max_uses, expires_at, created_at`;
+     return { invite, url: `${config.APP_URL}/join/${token}` };
+   }
+ 
+@@ -148,8 +152,8 @@ export class InvitesController {
+   @RouteConfig(strictRateLimit)
+   async accept(@CurrentUser() user: SessionUser, @Param('token', { schema: tokenParam }) token: string) {
+     const result = await this.sql.begin(async (tx) => {
+-      const [invite] = await tx<{ id: string; groupId: string; memberId: string | null }[]>`
+-        select id, group_id, member_id from invites
++      const [invite] = await tx<{ id: string; groupId: string; memberId: string | null; role: 'admin' | 'member' }[]>`
++        select id, group_id, member_id, role from invites
+         where token_hash = ${hashToken(token)}
+           and revoked_at is null and expires_at > now() and uses < max_uses
+         for update`;
+@@ -167,7 +171,7 @@ export class InvitesController {
+           update members set user_id = ${user.id} where id = ${invite.memberId} and user_id is null returning id`;
+         if (!claimed) throw inviteGone();
+       } else {
+-        await tx`insert into members (group_id, user_id, name, role) values (${invite.groupId}, ${user.id}, ${user.name}, 'member')`;
++        await tx`insert into members (group_id, user_id, name, role) values (${invite.groupId}, ${user.id}, ${user.name}, ${invite.role})`;
+       }
+       await tx`update invites set uses = uses + 1 where id = ${invite.id}`;
+       return { groupId: invite.groupId, joined: true };

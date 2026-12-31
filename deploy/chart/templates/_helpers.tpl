@@ -4,6 +4,12 @@ app.kubernetes.io/name: rhythm
 app.kubernetes.io/component: {{ . }}
 {{- end }}
 
+{{/* The web app has a namespace of its own. Whoever looks after it sees its logs and can
+     restart it, and doesn't come near the backend's logs and passwords. */}}
+{{- define "rhythm.webNamespace" -}}
+{{ .Release.Namespace }}-web
+{{- end }}
+
 {{- define "rhythm.backendImage" -}}
 {{ .Values.image.registry }}/rhythm-backend:{{ required "image.tag is empty: pass --set image.tag=<commit>, or let CI write deploy/live.yaml" .Values.image.tag }}
 {{- end }}

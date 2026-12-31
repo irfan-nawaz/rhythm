@@ -1,0 +1,55 @@
+{{- $admins := list }}
+{{- range $name, $role := .Values.people }}{{ if eq $role "admin" }}{{ $admins = append $admins $name }}{{ end }}{{ end }}
+# "kubectl rollout restart" writes the time into a deployment, and Kubernetes replaces
+# the pods. This lets a person write that one line and nothing else. Without it, someone
+# who may restart the backend could also start it with their own command and print the
+# database password.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: people-restart-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [apps], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [deployments, replicasets, statefulsets, daemonsets] }
+  matchConditions:
+    # Not for Kubernetes' own parts, Argo CD, and the cluster's first key: their names
+    # all start with "system:".
+    - name: is-a-person
+      expression: "!request.userInfo.username.startsWith('system:')"
+    - name: is-no-admin
+      expression: "!(request.userInfo.username in {{ $admins | toJson | replace "\"" "'" }})"
+  variables:
+    - name: notes
+      expression: "has(object.spec.template.metadata.annotations) ? object.spec.template.metadata.annotations : {}"
+    - name: before
+      expression: "oldObject != null && has(oldObject.spec.template.metadata.annotations) ? oldObject.spec.template.metadata.annotations : {}"
+  validations:
+    - message: You may restart this, but not change it. Changes go through Git.
+      expression: >-
+        request.operation == 'UPDATE'
+        && request.kind.kind == 'Deployment'
+        && object.metadata.?labels == oldObject.metadata.?labels
+        && object.metadata.?annotations == oldObject.metadata.?annotations
+        && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences
+        && object.metadata.?finalizers == oldObject.metadata.?finalizers
+        && object.spec.?replicas == oldObject.spec.?replicas
+        && object.spec.?paused == oldObject.spec.?paused
+        && object.spec.?minReadySeconds == oldObject.spec.?minReadySeconds
+        && object.spec.?revisionHistoryLimit == oldObject.spec.?revisionHistoryLimit
+        && object.spec.?progressDeadlineSeconds == oldObject.spec.?progressDeadlineSeconds
+        && object.spec.?strategy == oldObject.spec.?strategy
+        && object.spec.selector == oldObject.spec.selector
+        && object.spec.template.spec == oldObject.spec.template.spec
+        && object.spec.template.metadata.?labels == oldObject.spec.template.metadata.?labels
+        && variables.notes.all(name, name == 'kubectl.kubernetes.io/restartedAt' || (name in variables.before && variables.before[name] == variables.notes[name]))
+        && variables.before.all(name, name == 'kubectl.kubernetes.io/restartedAt' || name in variables.notes)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: people-restart-only
+spec:
+  policyName: people-restart-only
+  validationActions: [Deny]

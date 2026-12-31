@@ -1,0 +1,21 @@
+# Who may do what: one line per person, "name: role". Commit and push it, and it
+# counts a minute later. Take a line out, and that person can't do anything any more.
+#
+#                 Web app            API, worker, scheduler   Everything else
+#   frontend      logs, restart      -                        -
+#   backend       see that it runs   logs, restart            -
+#   monitoring    see that it runs   see that it runs         see that it runs; all logs
+#   admin         everything         everything               everything
+#
+# Nobody but an admin can read a password or a key, or change what runs. Changes go
+# through Git, for everyone.
+#
+# These are rights, not logins. deploy/login.sh makes a person's login for kubectl,
+# and "deploy/seal.sh logs people NAME" sets their password for logs.lab.byirfan.com.
+#
+# Names: small letters and digits, starting with a letter.
+people: {}
+#  irfan: admin
+#  asha: frontend
+#  ravi: backend
+#  meera: monitoring

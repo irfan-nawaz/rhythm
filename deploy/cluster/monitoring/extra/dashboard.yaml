@@ -547,7 +547,7 @@ data:
           "type": "prometheus",
           "uid": "prometheus"
          },
-         "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"rhythm\", container!=\"\"}[5m]))",
+         "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~\"rhythm|rhythm-web\", container!=\"\"}[5m]))",
          "legendFormat": "{{pod}}"
         }
        ],
@@ -600,7 +600,7 @@ data:
           "type": "prometheus",
           "uid": "prometheus"
          },
-         "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"rhythm\", container!=\"\"})",
+         "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=~\"rhythm|rhythm-web\", container!=\"\"})",
          "legendFormat": "{{pod}}"
         }
        ],

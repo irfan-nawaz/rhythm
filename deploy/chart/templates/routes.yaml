@@ -1,5 +1,6 @@
-# The gateway's rules for Rhythm: /api goes to the API, the rest to the web app.
-# Other AI apps look for how to sign in under /.well-known; the API answers that too.
+# The gateway's rules for Rhythm. These paths go to the API; the web app's own route,
+# below, takes the rest. Other AI apps look for how to sign in under /.well-known;
+# the API answers that too.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -29,6 +30,18 @@ spec:
           extensionRef: { group: traefik.io, kind: Middleware, name: rate-limit }
       backendRefs:
         - { name: api, port: 4000 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: {{ include "rhythm.webNamespace" . }}
+  labels: {{- include "rhythm.selector" "web" | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: {{ .Values.gateway.name }}, namespace: {{ .Values.gateway.namespace }} }
+  hostnames: {{- toYaml .Values.hosts | nindent 4 }}
+  rules:
     - matches:
         - path: { type: PathPrefix, value: / }
       filters:
@@ -70,6 +83,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: https-only
+  namespace: {{ include "rhythm.webNamespace" . }}
 spec:
   headers:
     stsSeconds: 31536000

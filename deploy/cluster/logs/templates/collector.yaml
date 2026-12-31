@@ -1,0 +1,76 @@
+# One on each node. It reads the files in which Kubernetes keeps what the pods print,
+# and on k3s-1 also the record of who did what in the cluster (../../k3s/audit-policy.yaml).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: collector
+  labels: {{- include "logs.labels" "collector" | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "logs.labels" "collector" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "logs.labels" "collector" | nindent 8 }}
+    spec:
+      serviceAccountName: collector
+      containers:
+        - name: collector
+          image: {{ .Values.collector.image }}
+          args:
+            - -remoteWrite.url=http://store:9428/insert/native
+            - -tmpDataPath=/data
+            # While the store is away, up to this much waits on the node.
+            - -remoteWrite.maxDiskUsagePerURL=512MiB
+            - -kubernetesCollector
+            - -kubernetesCollector.includePodLabels=false
+            # Its own lines and the store's would only talk about each other.
+            - '-kubernetesCollector.excludeFilter=kubernetes.pod_namespace:={{ .Release.Namespace }} and kubernetes.container_name:in(store,collector)'
+            - -fileCollector.glob=/var/log/kubernetes/audit.log
+            - '-fileCollector.extraFields={"source":"kubernetes"}'
+            - -fileCollector.streamFields=source
+            - -fileCollector.msgField=requestURI
+            - -fileCollector.timeField=requestReceivedTimestamp
+            - -loggerFormat=json
+          ports:
+            - { name: http, containerPort: 9429 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+          volumeMounts:
+            - { name: logs, mountPath: /var/log, readOnly: true }
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          # These files belong to root, so it has to be root too. It can't write to
+          # the node, except to its own folder.
+          securityContext:
+            runAsUser: 0
+            {{- include "logs.locked" . | nindent 12 }}
+      volumes:
+        - name: logs
+          hostPath: { path: /var/log }
+        - name: data # where it stopped reading, so nothing is missed or read twice
+          hostPath: { path: /var/lib/logs-collector, type: DirectoryOrCreate }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: collector
+---
+# It asks Kubernetes which pod a file belongs to.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: logs-collector
+rules:
+  - apiGroups: [""]
+    resources: [nodes, namespaces, pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: logs-collector
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: logs-collector }
+subjects:
+  - { kind: ServiceAccount, name: collector, namespace: {{ .Release.Namespace }} }

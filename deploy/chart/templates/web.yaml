@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: web
+  namespace: {{ include "rhythm.webNamespace" . }}
   labels: {{- include "rhythm.selector" "web" | nindent 4 }}
 spec:
   # No "replicas" here: the HorizontalPodAutoscaler below sets it.
@@ -24,7 +25,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             # Pages ask the API who is signed in, inside the cluster.
-            - { name: API_INTERNAL_URL, value: "http://api:4000" }
+            - { name: API_INTERNAL_URL, value: "http://api.{{ .Release.Namespace }}:4000" }
           ports:
             - { name: http, containerPort: 3000 }
           # Next.js stops the moment it is told to. Wait until the gateway has
@@ -53,6 +54,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: web
+  namespace: {{ include "rhythm.webNamespace" . }}
   labels: {{- include "rhythm.selector" "web" | nindent 4 }}
 spec:
   selector: {{- include "rhythm.selector" "web" | nindent 4 }}
@@ -63,6 +65,7 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: web
+  namespace: {{ include "rhythm.webNamespace" . }}
   labels: {{- include "rhythm.selector" "web" | nindent 4 }}
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: web }
@@ -78,6 +81,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: web
+  namespace: {{ include "rhythm.webNamespace" . }}
   labels: {{- include "rhythm.selector" "web" | nindent 4 }}
 spec:
   minAvailable: 1

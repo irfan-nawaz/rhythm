@@ -49,7 +49,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  # The web app calls http://api:4000, so keep this name.
+  # The web app calls http://api.<this namespace>:4000, so keep this name.
   name: api
   labels: {{- include "rhythm.selector" "api" | nindent 4 }}
 spec:

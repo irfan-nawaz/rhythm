@@ -49,16 +49,21 @@ cp "$work/on" "$TARGET"
 ! grep -q 'skipping rule' "$work/log" || refuse
 sleep 12 # the firewall service reads the file every few seconds
 
+# Away from home you came in over Tailscale, and the home address can't work.
+read -r _ _ here _ <<<"${SSH_CONNECTION:-}"
+addresses=(192.168.1.2 100.121.165.9)
+[[ $here != 100.* ]] || addresses=("$here")
 cat <<EOF
 Proxmox understands every rule, and they are active now.
-Test them without closing this window:
-
-  1. Open https://192.168.1.2:8006 in a browser.
-  2. Open a second terminal and run:  ssh root@192.168.1.2
-  3. The same over Tailscale:         ssh root@100.121.165.9
+Test them on your Mac, without closing this window. In a second terminal:
 
 EOF
-read -r -t $((MINUTES * 60 - 30)) -p "Do all three work? Type yes to keep the firewall on: " answer || answer=
+for address in "${addresses[@]}"; do
+  printf '  %-30s%s\n' "nc -zv $address 8006" 'the web page: says "succeeded"' "ssh root@$address" "SSH: lets you in"
+done
+[ -n "$here" ] || printf '\n  (Away from home, only the last two can work.)\n'
+echo
+read -r -t $((MINUTES * 60 - 30)) -p "Does all of that work? Type yes to keep the firewall on: " answer || answer=
 if [ "$answer" = yes ]; then
   systemctl stop firewall-safety.timer 2>/dev/null || true
   echo "The firewall stays on."

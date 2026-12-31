@@ -1,0 +1,4 @@
+apiVersion: v2
+name: access
+description: Who may do what in the cluster
+version: 1.0.0

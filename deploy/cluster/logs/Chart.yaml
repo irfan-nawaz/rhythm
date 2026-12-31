@@ -1,0 +1,4 @@
+apiVersion: v2
+name: logs
+description: The logs of every pod in one place, with a login for each person
+version: 1.0.0

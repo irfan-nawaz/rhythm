@@ -1,0 +1,71 @@
+{{- range $name, $role := .Values.people }}
+{{- if not (has $role (list "frontend" "backend" "monitoring" "admin")) }}{{ fail (printf "%s has the role %q. Choose frontend, backend, monitoring or admin." $name $role) }}{{ end }}
+{{- if not (regexMatch "^[a-z][a-z0-9]*$" $name) }}{{ fail (printf "%q can't be a name here. Use small letters and digits, starting with a letter." $name) }}{{ end }}
+{{- end }}
+# See what runs and how it is doing. No logs, no settings, no passwords.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: people-look
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, events, persistentvolumeclaims]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, httproutes]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io] # kubectl top
+    resources: [pods]
+    verbs: [get, list]
+---
+# The two rights a developer has on top of that, in their own part of Rhythm.
+# "patch" would also allow changing what runs, and with that reading every password
+# in the namespace. restart-only.yaml takes that away again.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: people-care
+rules:
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [patch]
+---
+# What belongs to the whole cluster and not to one namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: people-cluster
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, nodes, persistentvolumes]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes]
+    verbs: [get, list]
+  - apiGroups: [monitoring.coreos.com]
+    resources: [prometheusrules, podmonitors, servicemonitors, probes, scrapeconfigs]
+    verbs: [get, list, watch]

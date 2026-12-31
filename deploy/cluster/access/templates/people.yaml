@@ -1,0 +1,23 @@
+{{- /* Which right in which place: role -> namespace -> rights. "*" is the whole cluster. */ -}}
+{{- $grants := dict
+  "frontend"   (list (list "rhythm-web" "people-look") (list "rhythm-web" "people-care"))
+  "backend"    (list (list "rhythm" "people-look") (list "rhythm" "people-care") (list "rhythm-web" "people-look"))
+  "monitoring" (list (list "*" "people-look") (list "*" "people-cluster"))
+  "admin"      (list (list "*" "cluster-admin")) -}}
+{{- range $name, $role := .Values.people }}
+{{- range $grant := index $grants $role }}
+{{- $namespace := index $grant 0 }}
+{{- $rights := index $grant 1 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ ternary "ClusterRoleBinding" "RoleBinding" (eq $namespace "*") }}
+metadata:
+  name: {{ $name }}-{{ trimPrefix "people-" $rights }}
+  {{- if ne $namespace "*" }}
+  namespace: {{ $namespace }}
+  {{- end }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $rights }} }
+subjects:
+  - { apiGroup: rbac.authorization.k8s.io, kind: User, name: {{ $name }} }
+{{- end }}
+{{- end }}

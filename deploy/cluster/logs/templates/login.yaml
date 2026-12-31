@@ -1,0 +1,113 @@
+{{- /* What each role sees. An empty filter is everything. */ -}}
+{{- $sees := dict "frontend" `kubernetes.pod_namespace:="rhythm-web"` "backend" `kubernetes.pod_namespace:="rhythm"` "monitoring" "" "admin" "" -}}
+{{- /* A mistyped role must not end up as "no filter". */ -}}
+{{- range $name, $role := .Values.people }}
+{{- if not (hasKey $sees $role) }}{{ fail (printf "%s has the role %q. Choose frontend, backend, monitoring or admin." $name $role) }}{{ end }}
+{{- if not (regexMatch "^[a-z][a-z0-9]*$" $name) }}{{ fail (printf "%q can't be a name here. Use small letters and digits, starting with a letter." $name) }}{{ end }}
+{{- end }}
+# Checks name and password, and adds the filter of the person's role to every search.
+# People can add filters of their own, but never take this one away.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: login
+  labels: {{- include "logs.labels" "login" | nindent 4 }}
+data:
+  auth.yaml: |
+    users:
+    {{- range $name, $role := .Values.people }}
+      - username: {{ $name }}
+        password: "%{ {{- $name -}} }"
+        url_map:
+          - src_paths: ["/select/logsql/.*", "/select/vmui.*"]
+            url_prefix: "http://store:9428/{{ with index $sees $role }}?extra_filters={{ . | urlquery }}{{ end }}"
+    {{- else }}
+      []
+    {{- end }}
+{{- if .Values.people }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: login
+  labels: {{- include "logs.labels" "login" | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    # If somebody's password is missing, the new pod waits for it and the old one stays.
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "logs.labels" "login" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "logs.labels" "login" | nindent 8 }}
+      annotations:
+        # A change in the list of people starts a new pod, which reads it.
+        checksum/people: {{ .Values.people | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: login
+          image: {{ .Values.login.image }}
+          args:
+            - -auth.config=/config/auth.yaml
+            - -httpListenAddr=:8427
+            # Its own pages, such as /metrics, on a port that the gateway can't reach.
+            - -httpInternalListenAddr=:8428
+            - -loggerFormat=json
+          env:
+            # The passwords. Kubernetes doesn't start the pod until every person on the
+            # list has one. That matters: vmauth itself would start, and take the text
+            # "%{name}" for the password.
+            {{- range $name, $role := .Values.people }}
+            - name: {{ $name }}
+              valueFrom: { secretKeyRef: { name: {{ $.Values.login.secretName }}, key: {{ $name }} } }
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 8427 }
+            - { name: internal, containerPort: 8428 }
+          readinessProbe:
+            httpGet: { path: /health, port: internal }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /config }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext: {{- include "logs.locked" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap: { name: login }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: login
+  labels: {{- include "logs.labels" "login" | nindent 4 }}
+spec:
+  selector: {{- include "logs.labels" "login" | nindent 4 }}
+  ports:
+    - { name: http, port: 8427, targetPort: http }
+---
+# https://logs.lab.byirfan.com, over Tailscale only.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: logs
+  labels: {{- include "logs.labels" "login" | nindent 4 }}
+spec:
+  parentRefs: [{ name: main, namespace: gateway }]
+  hostnames: [{{ .Values.login.host }}]
+  rules:
+    - matches:
+        - path: { type: Exact, value: / }
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path: { type: ReplaceFullPath, replaceFullPath: /select/vmui/ }
+            statusCode: 302
+    - matches:
+        - path: { type: PathPrefix, value: /select }
+      backendRefs: [{ name: login, port: 8427 }]
+{{- end }}

@@ -1,0 +1,30 @@
+# The logs of every pod in one place. See deploy/cluster/logs/values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: logs
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfan-nawaz/rhythm.git
+    targetRevision: main
+    path: deploy/cluster/logs
+    helm:
+      releaseName: logs
+      # The second file has the list of people, so that everyone gets a login.
+      valueFiles: [values.yaml, ../access/values.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: logs
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    # Some parts wait for others, for example a certificate for cert-manager.
+    # Keep trying until it works.
+    retry:
+      limit: -1
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

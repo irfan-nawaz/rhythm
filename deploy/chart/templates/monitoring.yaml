@@ -21,7 +21,7 @@ spec:
     - name: rhythm
       rules:
         - alert: RhythmPartDown
-          expr: kube_deployment_status_replicas_available{namespace="{{ .Release.Namespace }}"} == 0
+          expr: kube_deployment_status_replicas_available{namespace=~"{{ .Release.Namespace }}|{{ include "rhythm.webNamespace" . }}"} == 0
           for: 2m
           labels: { severity: critical }
           annotations:

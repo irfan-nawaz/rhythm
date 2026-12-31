@@ -1,0 +1,21 @@
+# Logs in one place. On each node a collector reads what the pods print, and sends it
+# to one store. People search it at https://logs.lab.byirfan.com, and everyone sees
+# only what their role allows (../access/values.yaml).
+
+store:
+  image: victoriametrics/victoria-logs:v1.57.0
+  # How long logs are kept. The oldest day goes earlier if they need more room.
+  keep: 14d
+  maxSize: 4GiB
+  disk: 5Gi
+collector:
+  image: victoriametrics/vlagent:v1.57.0
+login:
+  image: victoriametrics/vmauth:v1.159.0
+  host: logs.lab.byirfan.com
+  # A Secret with one key per person: their name, and as its value their password.
+  #   ./deploy/seal.sh logs people NAME
+  secretName: people
+
+# The list of people comes from ../access/values.yaml.
+people: {}

@@ -110,6 +110,11 @@ grafana:
     analytics:
       reporting_enabled: false
       check_for_updates: false
+  # Accounts that you make in Grafana live in a small file of its own. Keep it when
+  # the pod is replaced. The new pod can only open it once the old one is gone. The
+  # admin's password is in there too: from the first start on, change it in Grafana.
+  persistence: { enabled: true, size: 1Gi }
+  deploymentStrategy: { type: Recreate }
   resources:
     requests: { cpu: 50m, memory: 160Mi }
     limits: { memory: 384Mi }

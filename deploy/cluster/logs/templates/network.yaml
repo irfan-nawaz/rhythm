@@ -1,0 +1,49 @@
+# Nobody reaches the store past the login page. Its search has no password of its own.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: store
+spec:
+  podSelector:
+    matchLabels: {{- include "logs.labels" "store" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: logs }
+            matchExpressions:
+              - { key: app.kubernetes.io/component, operator: In, values: [login, collector] }
+      ports: [{ port: 9428 }]
+  egress: [] # it only answers
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: login
+spec:
+  podSelector:
+    matchLabels: {{- include "logs.labels" "login" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: traefik } }
+      ports: [{ port: 8427 }]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {{- include "logs.labels" "store" | nindent 14 }}
+      ports: [{ port: 9428 }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }

@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: store
+  labels: {{- include "logs.labels" "store" | nindent 4 }}
+spec:
+  serviceName: store
+  replicas: 1
+  selector:
+    matchLabels: {{- include "logs.labels" "store" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "logs.labels" "store" | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: store
+          image: {{ .Values.store.image }}
+          args:
+            - -storageDataPath=/storage
+            - -retentionPeriod={{ .Values.store.keep }}
+            - -retention.maxDiskSpaceUsageBytes={{ .Values.store.maxSize }}
+            # A search that wants more than this is stopped, so that it can't push
+            # Rhythm out of the node's memory.
+            - -memory.allowedBytes=128MiB
+            - -search.maxConcurrentRequests=4
+            - -loggerFormat=json
+          ports:
+            - { name: http, containerPort: 9428 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          volumeMounts:
+            - { name: storage, mountPath: /storage }
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 384Mi }
+          securityContext: {{- include "logs.locked" . | nindent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: storage
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: {{ .Values.store.disk }} } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: store
+  labels: {{- include "logs.labels" "store" | nindent 4 }}
+spec:
+  selector: {{- include "logs.labels" "store" | nindent 4 }}
+  ports:
+    - { name: http, port: 9428, targetPort: http }

@@ -23,9 +23,17 @@ prepare() {
 
 say "k3s-1 ($SERVER): $VERSION"
 prepare "$SERVER"
+# Kubernetes keeps a record of who did what. audit-policy.yaml says what goes in it.
+on "$SERVER" 'sudo mkdir -p /etc/rancher/k3s && sudo mkdir -p -m 700 /var/log/kubernetes &&
+  sudo tee /etc/rancher/k3s/audit-policy.yaml >/dev/null' <"$(dirname "$0")/audit-policy.yaml"
+record=
+for arg in audit-policy-file=/etc/rancher/k3s/audit-policy.yaml audit-log-path=/var/log/kubernetes/audit.log \
+  audit-log-maxsize=50 audit-log-maxbackup=2 audit-log-maxage=14; do
+  record+=" --kube-apiserver-arg=$arg"
+done
 # servicelb: MetalLB does that job here. secrets-encryption: Kubernetes keeps
 # secrets encrypted on its disk.
-on "$SERVER" "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='$VERSION' sh -s - server --disable=servicelb --secrets-encryption"
+on "$SERVER" "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='$VERSION' sh -s - server --disable=servicelb --secrets-encryption$record"
 token=$(on "$SERVER" sudo cat /var/lib/rancher/k3s/server/node-token)
 
 for agent in "${AGENTS[@]}"; do
